@@ -1,0 +1,63 @@
+[
+    {
+        "active": true,
+        "comment": "",
+        "creationFinished": "2025-03-01T08:00:00Z",
+        "creationStarted": "2025-03-01T08:00:00Z",
+        "id": "16161616-0000-4000-8000-743016876433",
+        "name": "www.example.com.",
+        "records": [
+            {
+                "content": "193.148.160.10",
+                "id": "17171717-0000-4000-8000-000000000000"
+            }
+        ],
+        "state": "CREATE_SUCCEEDED",
+        "ttl": 300,
+        "type": "A",
+        "updateFinished": "2025-03-01T08:00:00Z",
+        "updateStarted": "2025-03-01T08:00:00Z"
+    },
+    {
+        "active": true,
+        "comment": "",
+        "creationFinished": "2025-03-01T08:00:00Z",
+        "creationStarted": "2025-03-01T08:00:00Z",
+        "id": "16161616-0000-4000-8000-667333490231",
+        "name": "example.com.",
+        "records": [
+            {
+                "content": "10 mx1.example.com.",
+                "id": "17171717-0000-4000-8000-000000000000"
+            },
+            {
+                "content": "20 mx2.example.com.",
+                "id": "17171717-0000-4000-8000-000000000001"
+            }
+        ],
+        "state": "CREATE_SUCCEEDED",
+        "ttl": 3600,
+        "type": "MX",
+        "updateFinished": "2025-03-01T08:00:00Z",
+        "updateStarted": "2025-03-01T08:00:00Z"
+    },
+    {
+        "active": true,
+        "comment": "",
+        "creationFinished": "2025-03-01T08:00:00Z",
+        "creationStarted": "2025-03-01T08:00:00Z",
+        "id": "16161616-0000-4000-8000-384106259421",
+        "name": "example.com.",
+        "records": [
+            {
+                "content": "193.148.160.10",
+                "id": "17171717-0000-4000-8000-000000000000"
+            }
+        ],
+        "state": "CREATE_SUCCEEDED",
+        "ttl": 300,
+        "type": "A",
+        "updateFinished": "2025-03-01T08:00:00Z",
+        "updateStarted": "2025-03-01T08:00:00Z"
+    }
+]

@@ -1,0 +1,9 @@
+{
+    "bucket": {
+        "name": "assets",
+        "region": "eu01",
+        "urlPathStyle": "https://object.storage.eu01.onstackit.cloud/assets",
+        "urlVirtualHostedStyle": "https://assets.object.storage.eu01.onstackit.cloud"
+    },
+    "project": "11111111-1111-4111-8111-111111111111"
+}

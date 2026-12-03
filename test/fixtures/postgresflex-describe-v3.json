@@ -1,0 +1,34 @@
+{
+    "backupSchedule": "0 2 * * *",
+    "connectionInfo": {
+        "write": {
+            "host": "billing-db.example.postgresflex.invalid",
+            "port": 5432
+        }
+    },
+    "encryption": {
+        "kekKeyId": "key-0000",
+        "kekKeyRingId": "ring-0000",
+        "kekKeyVersion": 1,
+        "serviceAccount": "sa@example.invalid"
+    },
+    "flavorId": "2.4",
+    "id": "14141414-0000-4000-8000-000000000003",
+    "isDeletable": true,
+    "labels": {
+        "env": "prod",
+        "team": "billing"
+    },
+    "name": "billing-db",
+    "network": {
+        "accessScope": "PUBLIC",
+        "acl": ["193.148.160.0/24", "10.0.0.0/8"]
+    },
+    "retentionDays": 30,
+    "state": "READY",
+    "storage": {
+        "class": "premium-perf12-stackit",
+        "size": 20
+    },
+    "version": "17"
+}

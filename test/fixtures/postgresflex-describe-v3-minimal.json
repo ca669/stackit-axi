@@ -1,0 +1,23 @@
+{
+    "backupSchedule": "0 3 * * *",
+    "connectionInfo": {
+        "write": {
+            "host": "reports-db.example.postgresflex.invalid",
+            "port": 5432
+        }
+    },
+    "flavorId": "4.8",
+    "id": "14141414-0000-4000-8000-000000000004",
+    "isDeletable": false,
+    "name": "reports-db",
+    "network": {
+        "acl": ["10.0.0.0/8"]
+    },
+    "retentionDays": null,
+    "state": "PROGRESSING",
+    "storage": {
+        "class": "premium-perf2-stackit",
+        "size": 10
+    },
+    "version": "16"
+}

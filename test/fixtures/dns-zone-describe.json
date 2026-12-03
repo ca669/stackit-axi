@@ -1,0 +1,29 @@
+{
+    "zone": {
+        "acl": "0.0.0.0/0,::/0",
+        "active": true,
+        "contactEmail": "hostmaster@example.com",
+        "creationFinished": "2025-03-01T08:00:00Z",
+        "creationStarted": "2025-03-01T07:59:00Z",
+        "defaultTTL": 3600,
+        "description": "",
+        "dnsName": "example.com",
+        "expireTime": 1209600,
+        "id": "15151515-0000-4000-8000-000000000001",
+        "isReverseZone": false,
+        "labels": {},
+        "name": "example-zone",
+        "negativeCache": 60,
+        "primaryNameServer": "ns1.stackit.cloud",
+        "primaries": [],
+        "recordCount": 4,
+        "refreshTime": 3600,
+        "retryTime": 600,
+        "serialNumber": 2025030101,
+        "state": "CREATE_SUCCEEDED",
+        "type": "primary",
+        "updateFinished": "2025-03-01T08:00:00Z",
+        "updateStarted": "2025-03-01T08:00:00Z",
+        "visibility": "public"
+    }
+}

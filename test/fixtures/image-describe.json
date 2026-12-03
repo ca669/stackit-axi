@@ -1,0 +1,7 @@
+{
+    "id": "eeeeeeee-0000-4000-8000-000000000001",
+    "name": "Ubuntu 24.04",
+    "disk_format": "qcow2",
+    "min_disk_size": 8,
+    "status": "AVAILABLE"
+}

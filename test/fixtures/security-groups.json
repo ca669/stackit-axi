@@ -1,0 +1,84 @@
+[
+    {
+        "createdAt": "2025-03-01T08:00:00Z",
+        "description": "Default security group",
+        "id": "cccccccc-0000-4000-8000-000000000001",
+        "labels": {},
+        "name": "default",
+        "rules": [
+            {
+                "description": "",
+                "direction": "ingress",
+                "ethertype": "IPv4",
+                "icmpParameters": null,
+                "id": "13131313-0000-4000-8000-0000000000443",
+                "ipRange": "0.0.0.0/0",
+                "portRange": {
+                    "max": 443,
+                    "min": 443
+                },
+                "protocol": {
+                    "name": "tcp",
+                    "number": 6
+                },
+                "remoteSecurityGroupId": null,
+                "securityGroupId": "cccccccc-0000-4000-8000-000000000001"
+            },
+            {
+                "description": "",
+                "direction": "ingress",
+                "ethertype": "IPv4",
+                "icmpParameters": null,
+                "id": "13131313-0000-4000-8000-000000000000",
+                "ipRange": null,
+                "portRange": null,
+                "protocol": null,
+                "remoteSecurityGroupId": "cccccccc-0000-4000-8000-000000000001",
+                "securityGroupId": "cccccccc-0000-4000-8000-000000000001"
+            },
+            {
+                "description": "",
+                "direction": "egress",
+                "ethertype": "IPv4",
+                "icmpParameters": null,
+                "id": "13131313-0000-4000-8000-000000000000",
+                "ipRange": null,
+                "portRange": null,
+                "protocol": null,
+                "remoteSecurityGroupId": null,
+                "securityGroupId": "cccccccc-0000-4000-8000-000000000001"
+            }
+        ],
+        "stateful": true,
+        "updatedAt": "2025-03-01T08:00:00Z"
+    },
+    {
+        "createdAt": "2025-03-02T08:00:00Z",
+        "description": "",
+        "id": "cccccccc-0000-4000-8000-000000000002",
+        "labels": {},
+        "name": "ssh",
+        "rules": [
+            {
+                "description": "",
+                "direction": "ingress",
+                "ethertype": "IPv4",
+                "icmpParameters": null,
+                "id": "13131313-0000-4000-8000-000000000022",
+                "ipRange": "10.0.0.0/8",
+                "portRange": {
+                    "max": 22,
+                    "min": 22
+                },
+                "protocol": {
+                    "name": "tcp",
+                    "number": 6
+                },
+                "remoteSecurityGroupId": null,
+                "securityGroupId": "cccccccc-0000-4000-8000-000000000001"
+            }
+        ],
+        "stateful": true,
+        "updatedAt": "2025-03-02T08:00:00Z"
+    }
+]

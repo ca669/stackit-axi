@@ -1,0 +1,14 @@
+[
+    {
+        "id": "14141414-0000-4000-8000-000000000003",
+        "isDeletable": true,
+        "name": "billing-db",
+        "state": "READY"
+    },
+    {
+        "id": "14141414-0000-4000-8000-000000000004",
+        "isDeletable": false,
+        "name": "reports-db",
+        "state": "PROGRESSING"
+    }
+]

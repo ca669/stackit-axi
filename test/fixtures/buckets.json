@@ -1,0 +1,14 @@
+[
+    {
+        "name": "logs",
+        "region": "eu01",
+        "urlPathStyle": "https://object.storage.eu01.onstackit.cloud/logs",
+        "urlVirtualHostedStyle": "https://logs.object.storage.eu01.onstackit.cloud"
+    },
+    {
+        "name": "assets",
+        "region": "eu01",
+        "urlPathStyle": "https://object.storage.eu01.onstackit.cloud/assets",
+        "urlVirtualHostedStyle": "https://assets.object.storage.eu01.onstackit.cloud"
+    }
+]

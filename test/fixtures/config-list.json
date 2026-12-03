@@ -1,0 +1,9 @@
+{
+    "async": false,
+    "output_format": "",
+    "project_id": "11111111-1111-4111-8111-111111111111",
+    "project_name": "Analytics",
+    "region": "eu01",
+    "session_time_limit": "2h",
+    "verbosity": "info"
+}

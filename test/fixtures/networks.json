@@ -1,0 +1,20 @@
+[
+    {
+        "createdAt": "2025-03-01T08:00:00Z",
+        "dhcp": true,
+        "id": "bbbbbbbb-0000-4000-8000-000000000001",
+        "ipv4": {
+            "gateway": "10.0.0.1",
+            "nameservers": ["1.1.1.1", "8.8.8.8"],
+            "prefixes": ["10.0.0.0/24", "10.0.1.0/24"],
+            "publicIp": "193.148.160.1"
+        },
+        "ipv6": null,
+        "labels": {},
+        "name": "backend",
+        "routed": true,
+        "routingTableId": "abababab-0000-4000-8000-000000000001",
+        "status": "CREATED",
+        "updatedAt": "2025-03-01T08:00:00Z"
+    }
+]

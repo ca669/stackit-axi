@@ -1,0 +1,105 @@
+[
+    {
+        "createdAt": "2025-04-01T08:00:00Z",
+        "description": "Web tier",
+        "id": "cccccccc-0000-4000-8000-000000000010",
+        "labels": {},
+        "name": "web",
+        "rules": [
+            {
+                "description": "https",
+                "direction": "ingress",
+                "ethertype": "IPv4",
+                "icmpParameters": null,
+                "id": "14141414-0000-4000-8000-000000000001",
+                "ipRange": "0.0.0.0/0",
+                "portRange": { "max": 443, "min": 443 },
+                "protocol": { "name": "tcp", "number": 6 },
+                "remoteSecurityGroupId": null,
+                "securityGroupId": "cccccccc-0000-4000-8000-000000000010"
+            },
+            {
+                "description": "",
+                "direction": "ingress",
+                "ethertype": "IPv4",
+                "icmpParameters": null,
+                "id": "14141414-0000-4000-8000-000000000002",
+                "ipRange": "0.0.0.0/0",
+                "portRange": { "max": 80, "min": 80 },
+                "protocol": { "name": "tcp", "number": 6 },
+                "remoteSecurityGroupId": null,
+                "securityGroupId": "cccccccc-0000-4000-8000-000000000010"
+            },
+            {
+                "description": "ping",
+                "direction": "ingress",
+                "ethertype": "IPv4",
+                "icmpParameters": { "code": 0, "type": 8 },
+                "id": "14141414-0000-4000-8000-000000000004",
+                "ipRange": "10.0.0.0/8",
+                "portRange": null,
+                "protocol": { "name": "icmp", "number": 1 },
+                "remoteSecurityGroupId": null,
+                "securityGroupId": "cccccccc-0000-4000-8000-000000000010"
+            },
+            {
+                "description": "",
+                "direction": "ingress",
+                "ethertype": "IPv4",
+                "icmpParameters": null,
+                "id": "14141414-0000-4000-8000-000000000005",
+                "ipRange": null,
+                "portRange": null,
+                "protocol": null,
+                "remoteSecurityGroupId": "cccccccc-0000-4000-8000-000000000011",
+                "securityGroupId": "cccccccc-0000-4000-8000-000000000010"
+            },
+            {
+                "description": "",
+                "direction": "egress",
+                "ethertype": "IPv6",
+                "icmpParameters": null,
+                "id": "14141414-0000-4000-8000-000000000006",
+                "ipRange": "::/0",
+                "portRange": null,
+                "protocol": null,
+                "remoteSecurityGroupId": null,
+                "securityGroupId": "cccccccc-0000-4000-8000-000000000010"
+            },
+            {
+                "description": "https again",
+                "direction": "ingress",
+                "ethertype": "IPv4",
+                "icmpParameters": null,
+                "id": "14141414-0000-4000-8000-000000000003",
+                "ipRange": "0.0.0.0/0",
+                "portRange": { "max": 443, "min": 443 },
+                "protocol": { "name": "tcp", "number": 6 },
+                "remoteSecurityGroupId": null,
+                "securityGroupId": "cccccccc-0000-4000-8000-000000000010"
+            }
+        ],
+        "stateful": true,
+        "updatedAt": "2025-04-01T08:00:00Z"
+    },
+    {
+        "createdAt": "2025-04-02T08:00:00Z",
+        "description": "",
+        "id": "cccccccc-0000-4000-8000-000000000011",
+        "labels": {},
+        "name": "db",
+        "rules": [],
+        "stateful": false,
+        "updatedAt": "2025-04-02T08:00:00Z"
+    },
+    {
+        "createdAt": "2025-04-03T08:00:00Z",
+        "description": "",
+        "id": "cccccccc-0000-4000-8000-000000000012",
+        "labels": {},
+        "name": "loadbalancer/abc",
+        "rules": [],
+        "stateful": true,
+        "updatedAt": "2025-04-03T08:00:00Z"
+    }
+]

@@ -1,0 +1,7 @@
+{
+    "availabilityZone": "eu01-1",
+    "id": "aaaaaaaa-0000-4000-8000-0000000000aa",
+    "machineType": "g2i.1",
+    "name": "web-2",
+    "status": "CREATING"
+}

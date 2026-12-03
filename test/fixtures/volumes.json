@@ -1,0 +1,58 @@
+[
+    {
+        "availabilityZone": "eu01-1",
+        "bootable": true,
+        "createdAt": "2025-04-01T08:00:00Z",
+        "description": "",
+        "encrypted": false,
+        "id": "dddddddd-0000-4000-8000-000000000001",
+        "labels": {},
+        "name": "",
+        "performanceClass": "storage_premium_perf1",
+        "serverId": "aaaaaaaa-0000-4000-8000-000000000001",
+        "size": 20,
+        "source": {
+            "id": "eeeeeeee-0000-4000-8000-000000000001",
+            "type": "image"
+        },
+        "status": "ATTACHED",
+        "updatedAt": "2025-04-01T08:00:00Z"
+    },
+    {
+        "availabilityZone": "eu01-1",
+        "bootable": false,
+        "createdAt": "2025-04-01T08:00:00Z",
+        "description": "",
+        "encrypted": false,
+        "id": "dddddddd-0000-4000-8000-000000000002",
+        "labels": {},
+        "name": "data",
+        "performanceClass": "storage_premium_perf1",
+        "serverId": "aaaaaaaa-0000-4000-8000-000000000002",
+        "size": 100,
+        "source": {
+            "id": "eeeeeeee-0000-4000-8000-000000000001",
+            "type": "image"
+        },
+        "status": "ATTACHED",
+        "updatedAt": "2025-04-01T08:00:00Z"
+    },
+    {
+        "availabilityZone": "eu01-1",
+        "bootable": false,
+        "createdAt": "2025-04-01T08:00:00Z",
+        "description": "",
+        "encrypted": false,
+        "id": "dddddddd-0000-4000-8000-000000000003",
+        "labels": {},
+        "name": "archive",
+        "performanceClass": "storage_premium_perf1",
+        "size": 500,
+        "source": {
+            "id": "eeeeeeee-0000-4000-8000-000000000001",
+            "type": "image"
+        },
+        "status": "AVAILABLE",
+        "updatedAt": "2025-04-01T08:00:00Z"
+    }
+]

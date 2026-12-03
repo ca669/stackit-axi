@@ -1,0 +1,126 @@
+[
+    {
+        "affinityGroup": null,
+        "availabilityZone": "eu01-1",
+        "bootVolume": {
+            "deleteOnTermination": true,
+            "id": "dddddddd-0000-4000-8000-000000000002",
+            "performanceClass": "storage_premium_perf1",
+            "size": 20
+        },
+        "createdAt": "2025-04-01T08:00:00Z",
+        "id": "aaaaaaaa-0000-4000-8000-000000000002",
+        "imageId": "eeeeeeee-0000-4000-8000-000000000001",
+        "keypairName": "deploy",
+        "labels": {
+            "env": "prod"
+        },
+        "launchedAt": "2025-04-01T08:02:00Z",
+        "machineType": "c1.2",
+        "maintenanceWindow": null,
+        "metadata": {},
+        "name": "worker-1",
+        "nics": [
+            {
+                "ipv4": "10.0.0.10",
+                "ipv6": null,
+                "mac": "fa:16:3e:00:00:01",
+                "networkId": "bbbbbbbb-0000-4000-8000-000000000001",
+                "networkName": "backend",
+                "nicId": "ffffffff-0000-4000-8000-000000000001",
+                "nicSecurity": true,
+                "publicIp": "193.148.160.10",
+                "securityGroups": ["cccccccc-0000-4000-8000-000000000001"]
+            }
+        ],
+        "powerStatus": "STOPPED",
+        "securityGroups": ["default"],
+        "serviceAccountMails": [],
+        "status": "INACTIVE",
+        "updatedAt": "2025-05-01T08:00:00Z",
+        "volumes": ["dddddddd-0000-4000-8000-000000000001"]
+    },
+    {
+        "affinityGroup": null,
+        "availabilityZone": "eu01-1",
+        "bootVolume": {
+            "deleteOnTermination": true,
+            "id": "dddddddd-0000-4000-8000-000000000001",
+            "performanceClass": "storage_premium_perf1",
+            "size": 20
+        },
+        "createdAt": "2025-04-01T08:00:00Z",
+        "id": "aaaaaaaa-0000-4000-8000-000000000001",
+        "imageId": "eeeeeeee-0000-4000-8000-000000000001",
+        "keypairName": "deploy",
+        "labels": {
+            "env": "prod"
+        },
+        "launchedAt": "2025-04-01T08:02:00Z",
+        "machineType": "g1.2",
+        "maintenanceWindow": null,
+        "metadata": {},
+        "name": "web-1",
+        "nics": [
+            {
+                "ipv4": "10.0.0.10",
+                "ipv6": null,
+                "mac": "fa:16:3e:00:00:01",
+                "networkId": "bbbbbbbb-0000-4000-8000-000000000001",
+                "networkName": "backend",
+                "nicId": "ffffffff-0000-4000-8000-000000000001",
+                "nicSecurity": true,
+                "publicIp": "193.148.160.10",
+                "securityGroups": ["cccccccc-0000-4000-8000-000000000001"]
+            }
+        ],
+        "powerStatus": "RUNNING",
+        "securityGroups": ["default"],
+        "serviceAccountMails": [],
+        "status": "ACTIVE",
+        "updatedAt": "2025-05-01T08:00:00Z",
+        "volumes": ["dddddddd-0000-4000-8000-000000000001"],
+        "userData": "I2Nsb3VkLWNvbmZpZwpwYXNzd29yZDogaHVudGVyMg=="
+    },
+    {
+        "affinityGroup": null,
+        "availabilityZone": "eu01-1",
+        "bootVolume": {
+            "deleteOnTermination": true,
+            "id": "dddddddd-0000-4000-8000-000000000002",
+            "performanceClass": "storage_premium_perf1",
+            "size": 20
+        },
+        "createdAt": "2025-04-01T08:00:00Z",
+        "id": "aaaaaaaa-0000-4000-8000-000000000003",
+        "imageId": "eeeeeeee-0000-4000-8000-000000000001",
+        "keypairName": "deploy",
+        "labels": {
+            "env": "prod"
+        },
+        "launchedAt": "2025-04-01T08:02:00Z",
+        "machineType": "g1.4",
+        "maintenanceWindow": null,
+        "metadata": {},
+        "name": "api-1",
+        "nics": [
+            {
+                "ipv4": "10.0.0.10",
+                "ipv6": null,
+                "mac": "fa:16:3e:00:00:01",
+                "networkId": "bbbbbbbb-0000-4000-8000-000000000001",
+                "networkName": "backend",
+                "nicId": "ffffffff-0000-4000-8000-000000000001",
+                "nicSecurity": true,
+                "publicIp": "193.148.160.10",
+                "securityGroups": ["cccccccc-0000-4000-8000-000000000001"]
+            }
+        ],
+        "powerStatus": "RUNNING",
+        "securityGroups": ["default"],
+        "serviceAccountMails": [],
+        "status": "ACTIVE",
+        "updatedAt": "2025-05-01T08:00:00Z",
+        "volumes": ["dddddddd-0000-4000-8000-000000000001"]
+    }
+]

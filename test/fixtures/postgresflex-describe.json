@@ -1,0 +1,26 @@
+{
+    "item": {
+        "acl": {
+            "items": ["193.148.160.0/24", "10.0.0.0/8"]
+        },
+        "backupSchedule": "0 2 * * *",
+        "flavor": {
+            "cpu": 2,
+            "description": "Small",
+            "id": "2.4",
+            "memory": 4
+        },
+        "id": "14141414-0000-4000-8000-000000000001",
+        "name": "orders-db",
+        "options": {
+            "type": "Single"
+        },
+        "replicas": 1,
+        "status": "Ready",
+        "storage": {
+            "class": "premium-perf12-stackit",
+            "size": 20
+        },
+        "version": "16"
+    }
+}

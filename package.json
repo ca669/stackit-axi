@@ -1,0 +1,47 @@
+{
+    "name": "stackit-axi",
+    "version": "0.1.0",
+    "description": "StackIT Cloud CLI for agents - projects, servers, volumes, networks, public IPs, security groups, SKE, PostgreSQL Flex, DNS, Object Storage and Secrets Manager metadata, with previewed writes (--confirm). Wraps the stackit CLI.",
+    "type": "module",
+    "license": "MIT",
+    "keywords": [
+        "stackit",
+        "cli",
+        "agent",
+        "axi",
+        "toon"
+    ],
+    "bin": {
+        "stackit-axi": "dist/bin/stackit-axi.js"
+    },
+    "files": [
+        "dist",
+        "README.md"
+    ],
+    "engines": {
+        "node": ">=20"
+    },
+    "scripts": {
+        "build": "tsc -p tsconfig.json && node -e \"require('fs').chmodSync('dist/bin/stackit-axi.js', 0o755)\"",
+        "prepare": "npm run build",
+        "test": "vitest run",
+        "lint": "eslint . --max-warnings 0",
+        "typecheck": "tsc --noEmit -p tsconfig.test.json",
+        "format": "prettier --write .",
+        "format:check": "prettier --check .",
+        "check": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run build"
+    },
+    "dependencies": {
+        "@toon-format/toon": "^4.4.0",
+        "axi-sdk-js": "^0.1.14"
+    },
+    "devDependencies": {
+        "@eslint/js": "^10.0.1",
+        "@types/node": "^22.19.0",
+        "eslint": "^10.16.0",
+        "prettier": "^3.10.2",
+        "typescript": "~6.0.3",
+        "typescript-eslint": "^8.74.0",
+        "vitest": "^5.1.2"
+    }
+}
