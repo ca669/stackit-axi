@@ -4,7 +4,7 @@ An [AXI](https://axi.md/) CLI for the StackIT Cloud, built for agents: a view of
 
 It wraps the official [stackit CLI](https://github.com/stackitcloud/stackit-cli) and prints token-efficient [TOON](https://github.com/toon-format/toon) on stdout: short default rows, pre-computed counts, definitive empty states and `help[]` lines that name the next command. Errors are structured (`error:` / `code:` / `help[]`) and also go to stdout.
 
-Status: prototype (0.1.0, not yet on npm). The structure follows [hetzner-axi](https://github.com/cmosgh/hetzner-axi) (MIT).
+Status: prototype (0.1.0). The structure follows [hetzner-axi](https://github.com/cmosgh/hetzner-axi) (MIT).
 
 ## Requirements
 
@@ -15,9 +15,16 @@ Status: prototype (0.1.0, not yet on npm). The structure follows [hetzner-axi](h
 ## Install
 
 ```sh
+npm install -g stackit-axi
+stackit-axi     # live overview of the project in use
+```
+
+From source:
+
+```sh
+git clone https://github.com/ca669/stackit-axi.git && cd stackit-axi
 npm install
 npm link        # puts `stackit-axi` on PATH (npm install also builds dist/ via `prepare`)
-stackit-axi     # live overview of the project in use
 ```
 
 ## Project and region
@@ -168,7 +175,6 @@ Tests drive `main({ argv, stdout, stderr })` with a fake executor fed from `test
 - An entry in the AXI catalog (`catalog.yaml` community list, `pnpm run docs:gen`).
 - Fixtures recorded from a real project instead of synthetic ones.
 - Secrets Manager users: left out because `stackit secrets-manager user describe` can print passwords.
-- Publish on npm as `stackit-axi` (the name is free but not reserved; until the first publish, the built-in `update` would resolve that name on the public registry).
 
 ## License
 

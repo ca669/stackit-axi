@@ -4,6 +4,15 @@
     "description": "StackIT Cloud CLI for agents - projects, servers, volumes, networks, public IPs, security groups, SKE, PostgreSQL Flex, DNS, Object Storage and Secrets Manager metadata, with previewed writes (--confirm). Wraps the stackit CLI.",
     "type": "module",
     "license": "MIT",
+    "author": "Pascal Misler",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/ca669/stackit-axi.git"
+    },
+    "homepage": "https://github.com/ca669/stackit-axi#readme",
+    "bugs": {
+        "url": "https://github.com/ca669/stackit-axi/issues"
+    },
     "keywords": [
         "stackit",
         "cli",
@@ -21,6 +30,10 @@
     "engines": {
         "node": ">=20"
     },
+    "publishConfig": {
+        "registry": "https://registry.npmjs.org/",
+        "access": "public"
+    },
     "scripts": {
         "build": "tsc -p tsconfig.json && node -e \"require('fs').chmodSync('dist/bin/stackit-axi.js', 0o755)\"",
         "prepare": "npm run build",
@@ -29,7 +42,8 @@
         "typecheck": "tsc --noEmit -p tsconfig.test.json",
         "format": "prettier --write .",
         "format:check": "prettier --check .",
-        "check": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run build"
+        "check": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run build",
+        "prepublishOnly": "npm run check"
     },
     "dependencies": {
         "@toon-format/toon": "^4.4.0",
