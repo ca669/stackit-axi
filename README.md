@@ -173,14 +173,16 @@ Tests drive `main({ argv, stdout, stderr })` with a fake executor fed from `test
 
 CI (`.github/workflows/ci.yml`) runs `npm run check` on Node 22 and 24 for every push to `main` and every pull request, and runs the built binary on Node 20.
 
-A version tag publishes to npm (`.github/workflows/release.yml`) through npm Trusted Publishing, with provenance and without an npm token in GitHub:
+A version tag stages the release on npm (`.github/workflows/release.yml`) through npm Trusted Publishing, with provenance and without an npm token in GitHub; it goes live once a maintainer approves it with 2FA:
 
 ```sh
 npm version patch          # or minor / major: bumps package.json and src/version.ts, commits, tags v<version>
-git push --follow-tags     # the tag starts the release workflow
+git push --follow-tags     # the tag starts the release workflow, which stages the version
+npm stage list stackit-axi # npm 12+: shows the stage id
+npm stage approve <stage-id>  # publishes it (2FA), or approve it on npmjs.com
 ```
 
-The workflow fails when the tag does not match the version in `package.json`; `prepublishOnly` runs `npm run check` before the upload.
+The workflow fails when the tag does not match the version in `package.json`, and runs `npm run check` before staging.
 
 ## Open points
 
