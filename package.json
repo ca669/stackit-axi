@@ -1,6 +1,6 @@
 {
     "name": "stackit-axi",
-    "version": "0.1.1",
+    "version": "0.1.2",
     "description": "StackIT Cloud CLI for agents - projects, servers, volumes, networks, public IPs, security groups, SKE, PostgreSQL Flex, DNS, Object Storage and Secrets Manager metadata, with previewed writes (--confirm). Wraps the stackit CLI.",
     "type": "module",
     "license": "MIT",
