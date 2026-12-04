@@ -28,8 +28,8 @@ export function waitSwitches(seconds: number): string[] {
 }
 
 /** The process timeout of a waiting call; a call that does not wait keeps the default 60 s. */
-export function timeoutOption(seconds: number): { timeoutMs?: number } {
-    return seconds === 0 ? {} : { timeoutMs: seconds * 1000 + WAIT_MARGIN_MS };
+export function timeoutOption(seconds: number): { timeoutMs?: number; waitSeconds?: number } {
+    return seconds === 0 ? {} : { timeoutMs: seconds * 1000 + WAIT_MARGIN_MS, waitSeconds: seconds };
 }
 
 export function waitTimeoutHelp(checkCommand: string): string[] {
@@ -69,6 +69,12 @@ export function currentStateHelp(cmd: string, id: string, context: Pick<Resolved
 export function passable(flagName: string, value: string): string {
     if (looksLikeFlag(value)) throw usageError(`${flagName} may not start with '-'`);
     return value;
+}
+
+/** An optional flag's value, checked with `passable`; undefined when the flag is absent. */
+export function optionalPassable(parsed: ParsedArgs, name: string): string | undefined {
+    const value = flag(parsed, name);
+    return value === undefined ? undefined : passable(name, value);
 }
 
 /**

@@ -200,6 +200,8 @@ export interface CallSpec {
     project?: string | undefined;
     region?: string | undefined;
     timeoutMs?: number;
+    /** The `--wait` the user gave; a timeout reports it instead of the process timeout. */
+    waitSeconds?: number;
     /**
      * Auth commands: no `-o json`, no `--verbosity error` (the login prints the browser URL
      * on stderr), no project or region, and stdout is not parsed.
@@ -418,7 +420,7 @@ export function classifyFailure(result: ExecResult, spec: CallSpec): AxiError {
         return axiError("the stackit CLI is not installed or not on PATH", "CLI_NOT_FOUND", CLI_NOT_FOUND_HELP);
     }
     if (result.timedOut === true) {
-        const seconds = Math.round((spec.timeoutMs ?? DEFAULT_TIMEOUT_MS) / 1000);
+        const seconds = spec.waitSeconds ?? Math.round((spec.timeoutMs ?? DEFAULT_TIMEOUT_MS) / 1000);
         return axiError(
             `the stackit CLI did not finish \`stackit ${spec.command}\` within ${seconds}s`,
             "TIMEOUT",

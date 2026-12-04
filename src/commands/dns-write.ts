@@ -1,3 +1,4 @@
+import { isIPv6 } from "node:net";
 import { bool, expectPositionals, flag, flags, type FlagSpec, intFlag, parseArgs, type ParsedArgs } from "../args.js";
 import {
     CONTEXT_FLAGS,
@@ -8,6 +9,7 @@ import {
     type ResolvedContext,
 } from "../context.js";
 import { axiError, type AxiError, usageError } from "../errors.js";
+import { ipv6Bytes, ipv6Text } from "../ip.js";
 import { block, helpBlock, num, obj, orDash, out, shellQuote, str } from "../render.js";
 import {
     assertRef,
@@ -59,8 +61,10 @@ const RECORD_TYPES = [
 ];
 const MANAGED_AT_APEX = ["SOA", "NS"];
 const RELATIVE_NAME = /^[^\s.-][^\s]*$/;
-/** RFC 1035 limits one TXT string to 255 characters; the stackit CLI splits longer values into quoted chunks. */
+/** RFC 1035 limits one TXT string to 255 bytes; the stackit CLI splits longer values into quoted chunks. */
 const TXT_STRING_MAX = 255;
+/** The stackit CLI refuses a TXT value over this many bytes. */
+const TXT_VALUE_MAX = 4049;
 const MIN_TTL = 60;
 const MAX_TTL = 2147483647;
 
@@ -151,42 +155,105 @@ const SIMPLE_ESCAPES: Readonly<Record<string, string>> = {
     v: "\v",
 };
 
-/** One quoted TXT string without its Go escapes (`%q`, as the stackit CLI writes the chunks). */
-function unescapeTxt(text: string): string {
-    return text.replace(
-        /\\(x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|[0-7]{3}|.)/g,
-        (escape: string, code: string) => {
-            if (/^[xuU]/.test(code) || /^[0-7]{3}$/.test(code)) {
-                const point = /^[0-7]/.test(code) ? parseInt(code, 8) : parseInt(code.slice(1), 16);
-                return point <= 0x10ffff ? String.fromCodePoint(point) : escape;
-            }
-            return SIMPLE_ESCAPES[code] ?? code;
-        },
-    );
+const TXT_ESCAPE = /\\(x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|[0-7]{3}|[\s\S])|[^\\]+/g;
+
+/**
+ * The bytes of one quoted TXT string without its Go escapes (`%q`, as the stackit CLI writes the
+ * chunks): `\xNN` and `\NNN` are one byte, `\u` and `\U` the UTF-8 of a code point.
+ * Undefined for a code point that is out of range.
+ */
+function unescapeTxtBytes(text: string): Buffer | undefined {
+    const parts: Buffer[] = [];
+    for (const match of text.matchAll(TXT_ESCAPE)) {
+        const code = match[1];
+        if (code === undefined) {
+            parts.push(Buffer.from(match[0], "utf8"));
+        } else if (code.startsWith("x") || /^[0-7]{3}$/.test(code)) {
+            const byte = code.startsWith("x") ? parseInt(code.slice(1), 16) : parseInt(code, 8);
+            if (byte > 0xff) return undefined;
+            parts.push(Buffer.from([byte]));
+        } else if (/^[uU]/.test(code)) {
+            const point = parseInt(code.slice(1), 16);
+            if (point > 0x10ffff || (point >= 0xd800 && point <= 0xdfff)) return undefined;
+            parts.push(Buffer.from(String.fromCodePoint(point), "utf8"));
+        } else {
+            parts.push(Buffer.from(SIMPLE_ESCAPES[code] ?? code, "utf8"));
+        }
+    }
+    return Buffer.concat(parts);
 }
 
-function txtStrings(value: string): string[] | undefined {
-    return TXT_STRINGS.test(value) ? [...value.matchAll(TXT_STRING)].map((m) => unescapeTxt(m[1] ?? "")) : undefined;
+/**
+ * The text of a TXT value in quoted form: the pieces' bytes joined, then decoded once (the CLI
+ * may split a multi-byte character across two pieces). Undefined for any other value.
+ */
+function txtText(value: string): string | undefined {
+    if (!TXT_STRINGS.test(value)) return undefined;
+    const pieces: Buffer[] = [];
+    for (const match of value.matchAll(TXT_STRING)) {
+        const bytes = unescapeTxtBytes(match[1] ?? "");
+        if (bytes === undefined) return undefined;
+        pieces.push(bytes);
+    }
+    try {
+        return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(Buffer.concat(pieces));
+    } catch {
+        return undefined;
+    }
 }
 
-/** TXT values compare as their text: quoted strings (also the multi-string form of long values) joined. */
+const byteLength = (value: string): number => Buffer.byteLength(value, "utf8");
+
+/** A DNS name for comparing: lower case, one trailing dot ignored. */
+function dnsTarget(name: string): string {
+    const lower = name.trim().toLowerCase();
+    return lower.endsWith(".") ? lower.slice(0, -1) : lower;
+}
+
+const NAME_TYPES = ["CNAME", "ALIAS", "DNAME", "NS", "PTR"];
+const TARGET_LAST_TYPES = ["MX", "SRV"];
+
+/** Values compare in one form: TXT as its text, AAAA canonical, names without case and trailing dot. */
 function normalize(type: string, value: string): string {
-    if (type !== "TXT") return value;
-    return txtStrings(value)?.join("") ?? value;
+    if (type === "TXT") return txtText(value) ?? value;
+    const trimmed = value.trim();
+    if (type === "AAAA") return isIPv6(trimmed) && !trimmed.includes("%") ? ipv6Text(ipv6Bytes(trimmed)) : trimmed;
+    if (NAME_TYPES.includes(type)) return dnsTarget(trimmed);
+    if (TARGET_LAST_TYPES.includes(type)) {
+        const tokens = trimmed.split(/\s+/);
+        return [...tokens.slice(0, -1), dnsTarget(tokens.at(-1) ?? "")].join(" ");
+    }
+    return value;
 }
 
 /**
  * A stored TXT value the stackit CLI would change when it is sent back: it splits values over
- * 255 characters into quoted chunks, which double-quotes a value already in multi-string form.
+ * 255 bytes into quoted chunks, which double-quotes a value already in multi-string form.
  */
 function unsafeToResend(type: string, value: string): boolean {
-    return type === "TXT" && (value.length > TXT_STRING_MAX || (txtStrings(value)?.length ?? 0) > 1);
+    return type === "TXT" && byteLength(value) > TXT_STRING_MAX;
 }
 
 function longTxtError(label: string): AxiError {
     return usageError(
-        `${label} holds a TXT value over ${TXT_STRING_MAX} characters; update it with all values given in full, or delete the whole record set`,
+        `${label} holds a TXT value over ${TXT_STRING_MAX} bytes; update it with all values given as unquoted text, or delete the whole record set`,
     );
+}
+
+/** A TXT `--record` the stackit CLI would corrupt or refuse, checked before any StackIT call. */
+function assertTxtValues(type: string, values: readonly string[]): void {
+    if (type !== "TXT") return;
+    for (const value of values) {
+        const bytes = byteLength(value);
+        if (bytes > TXT_VALUE_MAX) {
+            throw usageError(`TXT value of ${bytes} bytes is over the stackit CLI limit of ${TXT_VALUE_MAX} bytes`);
+        }
+        if (bytes > TXT_STRING_MAX && TXT_STRINGS.test(value)) {
+            throw usageError(
+                `TXT value in quoted form over ${TXT_STRING_MAX} bytes; give the text unquoted - the stackit CLI splits it into ${TXT_STRING_MAX}-byte strings`,
+            );
+        }
+    }
 }
 
 function sameValues(type: string, a: readonly string[], b: readonly string[]): boolean {
@@ -313,6 +380,7 @@ async function recordCreate(args: string[]): Promise<string> {
     const ttl = ttlFlag(parsed);
     const comment = flag(parsed, "--comment");
     assertPassableValues(values, comment);
+    assertTxtValues(type, values);
     const context = await resolveContext(contextFlags(parsed));
     const project = requireProject(context);
     const target = await resolveTarget(zoneRef, name, type, context, project);
@@ -401,6 +469,7 @@ async function recordUpdate(args: string[]): Promise<string> {
         ]);
     }
     assertPassableValues(values, comment);
+    assertTxtValues(type, values);
     const context = await resolveContext(contextFlags(parsed));
     const project = requireProject(context);
     const target = await resolveTarget(zoneRef, name, type, context, project);
@@ -577,6 +646,8 @@ notes:
   --fields for record list: ${RECORD_FIELDS.join(", ")}
   record create, update and delete preview what they would do until --confirm is given; names are relative (www), @ for the apex, or fully qualified.
   SOA and NS records at the zone apex are managed by StackIT DNS and refused.
+  TXT: the stackit CLI splits values over 255 bytes into strings; a quoted TXT value over 255 bytes is refused (give it unquoted), and so is one over 4049 bytes.
+  No-op and delete by value compare AAAA canonically, and CNAME/ALIAS/DNAME/NS/PTR and MX/SRV targets without case and trailing dot.
 examples[${DNS_EXAMPLES.length}]:
 ${DNS_EXAMPLES.map((example) => `  ${example}`).join("\n")}
 `;

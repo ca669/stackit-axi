@@ -131,7 +131,7 @@ describe("volume create", () => {
         expect(exitCode).toBe(1);
         expect(stdout).toBe(
             [
-                "error: the stackit CLI did not finish `stackit volume create` within 60s",
+                "error: the stackit CLI did not finish `stackit volume create` within 30s",
                 "code: TIMEOUT",
                 "help[2]:",
                 "  - StackIT may still be working on it",

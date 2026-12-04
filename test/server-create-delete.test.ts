@@ -549,13 +549,28 @@ describe("server create", () => {
         expect(writeCalls(calls)).toEqual([]);
     });
 
+    it.each([
+        ["a name", { name: "shoot--x--y", labels: {} }],
+        ["a label", { name: "backend", labels: { "kubernetes.io-cluster-abc": "1" } }],
+    ])("refuses a managed network by %s, in the preview too", async (_what, overrides) => {
+        const network = { ...(JSON.parse(fixtureItem("networks", 0)) as Record<string, unknown>), ...overrides };
+        const calls = fakeStackit(routes({ "network describe": ok(JSON.stringify(network)) }));
+        for (const extra of [[], ["--confirm"]]) {
+            const { stdout, exitCode } = await run([...IMAGE_ARGS, ...extra]);
+            expect(exitCode).toBe(1);
+            expect(stdout).toContain("code: MANAGED_RESOURCE");
+            expect(stdout).toContain("network ");
+        }
+        expect(writeCalls(calls)).toEqual([]);
+    });
+
     it("a timed-out run is TIMEOUT with the show help by name", async () => {
         fakeStackit(routes({ "server create": { stdout: "", stderr: "", exitCode: null, timedOut: true } }));
         const { stdout, exitCode } = await run([...IMAGE_ARGS, "--confirm", "--wait", "30", "--region", "eu02"]);
         expect(exitCode).toBe(1);
         expect(stdout).toBe(
             [
-                "error: the stackit CLI did not finish `stackit server create` within 60s",
+                "error: the stackit CLI did not finish `stackit server create` within 30s",
                 "code: TIMEOUT",
                 "help[2]:",
                 "  - StackIT may still be working on it",

@@ -1,5 +1,5 @@
 // Volume writes; the preview, no-op and wait behavior follows hetzner-axi (MIT).
-import { bool, expectPositionals, type FlagSpec, flag, flags, intFlag, parseArgs, requireFlag } from "../args.js";
+import { bool, expectPositionals, type FlagSpec, flags, intFlag, parseArgs, requireFlag } from "../args.js";
 import { CONTEXT_FLAGS, contextFlags, requireProject, resolveContext } from "../context.js";
 import { usageError } from "../errors.js";
 import { block, dig, helpBlock, type Json, obj, orDash, out, shellQuote, str } from "../render.js";
@@ -11,8 +11,8 @@ import {
     LABEL_FLAG,
     labelsArg,
     named,
+    optionalPassable,
     parseLabels,
-    passable,
     preview,
     rerunCommand,
     runWrite,
@@ -56,11 +56,8 @@ async function volumeCreate(args: string[]): Promise<string> {
     if (!AVAILABILITY_ZONE.test(zone)) {
         throw usageError(`invalid --availability-zone '${zone}' - expected a zone like eu01-1`);
     }
-    const performanceClassValue = flag(parsed, "--performance-class");
-    const performanceClass =
-        performanceClassValue === undefined ? undefined : passable("--performance-class", performanceClassValue);
-    const descriptionValue = flag(parsed, "--description");
-    const description = descriptionValue === undefined ? undefined : passable("--description", descriptionValue);
+    const performanceClass = optionalPassable(parsed, "--performance-class");
+    const description = optionalPassable(parsed, "--description");
     const labels = parseLabels(flags(parsed, "--label"));
     const labelsValue = labelsArg(labels);
     const seconds = waitSeconds(parsed);

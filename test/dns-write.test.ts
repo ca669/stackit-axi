@@ -699,8 +699,8 @@ describe("dns record update", () => {
         expect(writeCalls(calls)).toEqual([]);
     });
 
-    it("refuses to send a stored multi-string TXT value back as given", async () => {
-        const stored = `"${"a".repeat(255)}" "${"b".repeat(10)}"`;
+    it("refuses to send a stored long TXT value back as given", async () => {
+        const stored = "a".repeat(300);
         const calls = fakeStackit({
             ...READ,
             "dns record-set list": recordSets(set("txt.example.com.", "TXT", [stored])),
@@ -719,9 +719,164 @@ describe("dns record update", () => {
         ]);
         expect(exitCode).toBe(2);
         expect(stdout).toContain(
-            "txt.example.com. TXT holds a TXT value over 255 characters; update it with all values given in full, or delete the whole record set",
+            "txt.example.com. TXT holds a TXT value over 255 bytes; update it with all values given as unquoted text, or delete the whole record set",
         );
         expect(writeCalls(calls)).toEqual([]);
+    });
+
+    it.each(["create", "update"])(
+        "refuses a user multi-string TXT value over 255 bytes on %s, before any call",
+        async (action) => {
+            const calls = fakeStackit({});
+            const { stdout, exitCode } = await run([
+                "dns",
+                "record",
+                action,
+                "example.com",
+                "txt",
+                "TXT",
+                "--record",
+                `"${"a".repeat(255)}" "${"b".repeat(10)}"`,
+                "--confirm",
+            ]);
+            expect(exitCode).toBe(2);
+            expect(stdout).toContain("TXT value in quoted form over 255 bytes; give the text unquoted");
+            expect(resourceCalls(calls)).toEqual([]);
+        },
+    );
+
+    it.each(["create", "update"])("refuses a TXT value over 4049 bytes on %s, before any call", async (action) => {
+        const calls = fakeStackit({});
+        const { stdout, exitCode } = await run([
+            "dns",
+            "record",
+            action,
+            "example.com",
+            "txt",
+            "TXT",
+            "--record",
+            "a".repeat(4050),
+        ]);
+        expect(exitCode).toBe(2);
+        expect(stdout).toContain("over the stackit CLI limit of 4049 bytes");
+        expect(resourceCalls(calls)).toEqual([]);
+    });
+
+    it("counts a non-ASCII TXT value by bytes: 200 characters of 2 bytes are long", async () => {
+        const stored = "é".repeat(200);
+        const calls = fakeStackit({
+            ...READ,
+            "dns record-set list": recordSets(set("txt.example.com.", "TXT", [stored])),
+        });
+        const { stdout, exitCode } = await run([
+            "dns",
+            "record",
+            "update",
+            "example.com",
+            "txt",
+            "TXT",
+            "--record",
+            stored,
+            "--record",
+            "other",
+        ]);
+        expect(exitCode).toBe(2);
+        expect(stdout).toContain("holds a TXT value over 255 bytes");
+        expect(writeCalls(calls)).toEqual([]);
+    });
+
+    it("sends a short stored multi-string TXT value back unchanged on a partial delete", async () => {
+        const stored = '"a" "b"';
+        const calls = fakeStackit({
+            ...READ,
+            "dns record-set list": recordSets(set("txt.example.com.", "TXT", [stored, "gone"], { id: WWW_SET })),
+            "dns record-set update": ok(""),
+        });
+        const { stdout, exitCode } = await run([
+            "dns",
+            "record",
+            "delete",
+            "example.com",
+            "txt",
+            "TXT",
+            "--record",
+            "gone",
+            "--confirm",
+        ]);
+        expect(exitCode).toBe(0);
+        expect(stdout).toContain("result: removed 1 value(s)");
+        expect(writeCalls(calls)[0]).toContain('"""a"" ""b"""');
+    });
+
+    it("compares a TXT value whose 255-byte split cut a multi-byte character with the plain text", async () => {
+        const plain = `${"a".repeat(253)}€${"b".repeat(44)}`;
+        const stored = `"${"a".repeat(253)}\\xe2\\x82" "\\xac${"b".repeat(44)}"`;
+        const calls = fakeStackit({
+            ...READ,
+            "dns record-set list": recordSets(set("txt.example.com.", "TXT", [stored])),
+        });
+        const { stdout, exitCode } = await run([
+            "dns",
+            "record",
+            "create",
+            "example.com",
+            "txt",
+            "TXT",
+            "--record",
+            plain,
+            "--confirm",
+        ]);
+        expect(exitCode).toBe(0);
+        expect(stdout).toContain("result: already exists (no-op)");
+        expect(writeCalls(calls)).toEqual([]);
+    });
+
+    it.each([
+        ["AAAA", "2001:DB8::1", "2001:db8::1"],
+        ["CNAME", "Target.Example.com", "target.example.com."],
+        ["MX", "10 Mail.example.com", "10  mail.example.com."],
+    ])("create of %s %s is a no-op against the stored %s", async (type, given, stored) => {
+        const calls = fakeStackit({
+            ...READ,
+            "dns record-set list": recordSets(set("www.example.com.", type, [stored])),
+        });
+        const { stdout, exitCode } = await run([
+            "dns",
+            "record",
+            "create",
+            "example.com",
+            "www",
+            type,
+            "--record",
+            given,
+            "--confirm",
+        ]);
+        expect(exitCode).toBe(0);
+        expect(stdout).toContain("result: already exists (no-op)");
+        expect(writeCalls(calls)).toEqual([]);
+    });
+
+    it("delete by value removes the stored CNAME target with a trailing dot, sending the stored text", async () => {
+        const calls = fakeStackit({
+            ...READ,
+            "dns record-set list": recordSets(
+                set("www.example.com.", "CNAME", ["target.example.com."], { id: WWW_SET }),
+            ),
+            "dns record-set delete": ok(""),
+        });
+        const { stdout } = await run([
+            "dns",
+            "record",
+            "delete",
+            "example.com",
+            "www",
+            "CNAME",
+            "--record",
+            "target.example.com",
+            "--confirm",
+        ]);
+        expect(writeCalls(calls)[0]?.slice(0, 4)).toEqual(["dns", "record-set", "delete", WWW_SET]);
+        expect(stdout).toContain("result: record set deleted");
     });
 
     it("a ttl-only update says it updates the record set", async () => {
@@ -889,7 +1044,7 @@ describe("dns record delete", () => {
             "short",
         ]);
         expect(exitCode).toBe(2);
-        expect(stdout).toContain("txt.example.com. TXT holds a TXT value over 255 characters");
+        expect(stdout).toContain("txt.example.com. TXT holds a TXT value over 255 bytes");
         expect(writeCalls(calls)).toEqual([]);
     });
 
@@ -987,5 +1142,151 @@ describe("dns help and hints", () => {
         expect(stdout).toContain("record create <zone> <name> <TYPE>");
         expect(stdout).toContain("examples[7]:");
         expect(stdout).toContain("  stackit-axi dns record update example.com www A --ttl 600 --confirm\n");
+    });
+});
+
+describe("dns value comparison and TXT decoding", () => {
+    async function createNoop(type: string, stored: string, given: string, name = "www"): Promise<void> {
+        const calls = fakeStackit({
+            ...READ,
+            "dns record-set list": recordSets(set(`${name}.example.com.`, type, [stored])),
+        });
+        const { stdout, exitCode } = await run([
+            "dns",
+            "record",
+            "create",
+            "example.com",
+            name,
+            type,
+            "--record",
+            given,
+            "--confirm",
+        ]);
+        expect(exitCode).toBe(0);
+        expect(stdout).toContain("result: already exists (no-op)");
+        expect(writeCalls(calls)).toEqual([]);
+    }
+
+    it("keeps a leading BOM when decoding a stored TXT value, so it differs from the same text without it", async () => {
+        const calls = fakeStackit({
+            ...READ,
+            "dns record-set list": recordSets(set("txt.example.com.", "TXT", ['"\\xef\\xbb\\xbfabc"'])),
+        });
+        const { stdout, exitCode } = await run([
+            "dns",
+            "record",
+            "create",
+            "example.com",
+            "txt",
+            "TXT",
+            "--record",
+            '"abc"',
+            "--confirm",
+        ]);
+        expect(exitCode).toBe(2);
+        expect(stdout).not.toContain("(no-op)");
+        expect(writeCalls(calls)).toEqual([]);
+    });
+
+    it("compares AAAA canonically", async () => {
+        await createNoop("AAAA", "2001:db8::1", "2001:0db8:0:0::1");
+    });
+
+    it("keeps an AAAA with a zone id raw", async () => {
+        const calls = fakeStackit({
+            ...READ,
+            "dns record-set list": recordSets(set("www.example.com.", "AAAA", ["fe80::1%eth0"])),
+        });
+        const { stdout } = await run([
+            "dns",
+            "record",
+            "create",
+            "example.com",
+            "www",
+            "AAAA",
+            "--record",
+            "FE80::1%eth0",
+            "--confirm",
+        ]);
+        expect(stdout).not.toContain("(no-op)");
+        expect(writeCalls(calls)).toEqual([]);
+    });
+
+    it("decodes an octal \\NNN piece as a byte", async () => {
+        await createNoop("TXT", '"a\\303\\251b"', "aéb", "txt");
+    });
+
+    it("falls back to the raw value when UTF-8 decoding fails", async () => {
+        await createNoop("TXT", '"\\xff"', '"\\xff"', "txt");
+    });
+
+    it("accepts a quoted TXT value of exactly 255 bytes and a value of exactly 4049 bytes", async () => {
+        for (const value of [`"${"a".repeat(253)}"`, "a".repeat(4049)]) {
+            const calls = fakeStackit({ ...READ, "dns record-set list": recordSets() });
+            const { exitCode, stdout } = await run([
+                "dns",
+                "record",
+                "create",
+                "example.com",
+                "txt",
+                "TXT",
+                "--record",
+                value,
+            ]);
+            expect(exitCode).toBe(0);
+            expect(stdout).toContain("effect: creates the record set");
+            expect(writeCalls(calls)).toEqual([]);
+        }
+    });
+
+    it.each([
+        ["SRV", "10 5 443 Target.Example.com", "10 5 443 target.example.com."],
+        ["PTR", "Host.Example.com", "host.example.com."],
+        ["NS", "NS1.Example.com.", "ns1.example.com"],
+    ])("create of %s is a no-op despite case and trailing dot", async (type, given, stored) => {
+        await createNoop(type, stored, given);
+    });
+
+    it("update of a CNAME with another case and trailing dot is a no-op", async () => {
+        const calls = fakeStackit({
+            ...READ,
+            "dns record-set list": recordSets(set("www.example.com.", "CNAME", ["target.example.com."])),
+        });
+        const { stdout } = await run([
+            "dns",
+            "record",
+            "update",
+            "example.com",
+            "www",
+            "CNAME",
+            "--record",
+            "Target.Example.com",
+            "--confirm",
+        ]);
+        expect(stdout).toContain("result: already up to date (no-op)");
+        expect(writeCalls(calls)).toEqual([]);
+    });
+
+    it("delete by value for MX ignores case and trailing dot", async () => {
+        const calls = fakeStackit({
+            ...READ,
+            "dns record-set list": recordSets(
+                set("mail.example.com.", "MX", ["10 mail.example.com.", "20 other.example.com."], { id: MX_SET }),
+            ),
+            "dns record-set update": ok(""),
+        });
+        const { stdout } = await run([
+            "dns",
+            "record",
+            "delete",
+            "example.com",
+            "mail",
+            "MX",
+            "--record",
+            "10 Mail.Example.com",
+            "--confirm",
+        ]);
+        expect(stdout).toContain("result: removed 1 value(s)");
+        expect(writeCalls(calls)[0]).toContain("20 other.example.com.");
     });
 });

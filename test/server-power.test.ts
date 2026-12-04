@@ -110,7 +110,7 @@ describe("server stop", () => {
         expect(exitCode).toBe(1);
         expect(stdout).toBe(
             [
-                "error: the stackit CLI did not finish `stackit server stop` within 60s",
+                "error: the stackit CLI did not finish `stackit server stop` within 30s",
                 "code: TIMEOUT",
                 "help[2]:",
                 "  - StackIT may still be working on it",
@@ -257,8 +257,15 @@ describe("server start", () => {
 
     it("notes that a deallocated server got its compute back", async () => {
         fakeStackit({ "server describe": DEALLOCATED, "server start": DONE });
+        const { stdout } = await run(["server", "start", WEB_1]);
+        expect(stdout).toContain("result: start done\nnote: compute was allocated again");
+    });
+
+    it("adds no compute note with --no-wait", async () => {
+        fakeStackit({ "server describe": DEALLOCATED, "server start": DONE });
         const { stdout } = await run(["server", "start", WEB_1, "--no-wait"]);
-        expect(stdout).toContain("result: start requested (not waited)\nnote: compute was allocated again");
+        expect(stdout).toContain("result: start requested (not waited)");
+        expect(stdout).not.toContain("compute was allocated again");
     });
 
     it("runs on an ACTIVE server whose power is not RUNNING", async () => {

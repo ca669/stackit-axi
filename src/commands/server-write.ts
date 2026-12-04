@@ -31,6 +31,7 @@ import {
     LABEL_FLAG,
     labelsArg,
     named,
+    optionalPassable,
     parseLabels,
     passable,
     preview,
@@ -186,7 +187,8 @@ async function serverPower(action: PowerAction, args: string[]): Promise<string>
         },
     });
     const result = action === "reboot" ? "reboot requested" : waitText(action, seconds);
-    const note = action === "start" && status === "DEALLOCATED" ? { note: "compute was allocated again" } : {};
+    const note =
+        action === "start" && status === "DEALLOCATED" && seconds > 0 ? { note: "compute was allocated again" } : {};
     return out(block({ server: name, id, result, ...note }), helpBlock([show]));
 }
 
@@ -249,11 +251,6 @@ interface Boot {
     type: "image" | "volume";
     id: string;
     text: string;
-}
-
-function optionalPassable(parsed: ParsedArgs, name: string): string | undefined {
-    const value = flag(parsed, name);
-    return value === undefined ? undefined : passable(name, value);
 }
 
 function parseCreate(parsed: ParsedArgs, command: string, usage: string): CreateRequest {
@@ -419,6 +416,7 @@ async function serverCreate(args: string[]): Promise<string> {
         );
     }
     const network = await findOne(NETWORK, request.networkRef, context, project);
+    assertUnmanaged("network", network);
     const groups: Json[] = [];
     for (const ref of request.groupRefs) {
         const group = await findOne(SECURITY_GROUP, ref, context, project);

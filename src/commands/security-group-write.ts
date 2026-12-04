@@ -20,6 +20,7 @@ import {
     type ResolvedContext,
 } from "../context.js";
 import { axiError, usageError } from "../errors.js";
+import { ipv6Bytes, ipv6Text } from "../ip.js";
 import { arr, block, dig, helpBlock, type Json, num, obj, orDash, out, shellQuote, str } from "../render.js";
 import { fetchList, findOne, formatLabels, idOf, resourceHelp, type WriteHandler } from "../resources.js";
 import {
@@ -28,8 +29,8 @@ import {
     LABEL_FLAG,
     labelsArg,
     named,
+    optionalPassable,
     parseLabels,
-    passable,
     preview,
     rerunCommand,
     runWrite,
@@ -102,6 +103,12 @@ const PROTOCOL_NAMES = [
 const PROTOCOL_ALIASES: Readonly<Record<string, string>> = { icmpv6: "ipv6-icmp" };
 const PORT_PROTOCOLS = { names: ["tcp", "udp"], numbers: [6, 17] };
 const ICMP_PROTOCOLS = { names: ["icmp", "ipv6-icmp"], numbers: [1, 58] };
+/** Protocols that exist only in IPv6 (ipv6-encap also runs over IPv4, so it is not listed). */
+const IPV6_ONLY_PROTOCOLS = {
+    names: ["ipv6-icmp", "ipv6-route", "ipv6-frag", "ipv6-nonxt", "ipv6-opts"],
+    numbers: [58, 43, 44, 59, 60],
+};
+const IPV4_ONLY_PROTOCOLS = { names: ["icmp"], numbers: [1] };
 
 const RULE_FLAGS: readonly FlagSpec[] = [
     { name: "--direction" },
@@ -131,11 +138,6 @@ const CREATE_SPECS: readonly FlagSpec[] = [
     LABEL_FLAG,
 ];
 
-function optionalDescription(parsed: ParsedArgs): string | undefined {
-    const description = flag(parsed, "--description");
-    return description === undefined ? undefined : passable("--description", description);
-}
-
 async function securityGroupCreate(args: string[]): Promise<string> {
     const command = "stackit-axi security-group create";
     const usage = `${command} --name <name> [--description <text>] [--stateless] [--label k=v] --confirm`;
@@ -145,7 +147,7 @@ async function securityGroupCreate(args: string[]): Promise<string> {
     if (name.length > NAME_MAX || name.startsWith("-")) {
         throw usageError(`invalid --name '${name}' - 1-${NAME_MAX} characters, not starting with '-'`);
     }
-    const description = optionalDescription(parsed);
+    const description = optionalPassable(parsed, "--description");
     const stateless = bool(parsed, "--stateless");
     const labels = parseLabels(flags(parsed, "--label"));
     const context = await resolveContext(contextFlags(parsed));
@@ -294,6 +296,11 @@ function parsePort(raw: string): { min: number; max: number } {
     return { min, max };
 }
 
+/** The API omits the port range when it covers every port, so 1-65535 is the same as no range. */
+function isFullPortRange(port: { min: number; max: number }): boolean {
+    return port.min === 1 && port.max === 65535;
+}
+
 /** A CIDR with the prefix length made explicit (a bare address is /32 or /128) and its family. */
 function parseIpRange(raw: string): { cidr: string; ethertype: Ethertype } {
     const [address = "", prefix, ...rest] = raw.split("/");
@@ -308,43 +315,6 @@ function parseIpRange(raw: string): { cidr: string; ethertype: Ethertype } {
         throw usageError(`invalid --ip-range '${raw}' - expected an IPv4 or IPv6 CIDR such as 10.0.0.0/8`);
     }
     return { cidr: `${address.toLowerCase()}/${prefix ?? max}`, ethertype: v4 ? "IPv4" : "IPv6" };
-}
-
-/** The 16 bytes of a valid IPv6 address (with an optional dotted IPv4 tail). */
-function ipv6Bytes(address: string): number[] {
-    let text = address.toLowerCase();
-    const tail = text.slice(text.lastIndexOf(":") + 1);
-    if (tail.includes(".")) {
-        const [a = 0, b = 0, c = 0, d = 0] = tail.split(".").map(Number);
-        text = `${text.slice(0, text.length - tail.length)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
-    }
-    const [head = "", rest] = text.split("::");
-    const left = head === "" ? [] : head.split(":");
-    const right = rest === undefined || rest === "" ? [] : rest.split(":");
-    const groups =
-        rest === undefined ? left : [...left, ...Array<string>(8 - left.length - right.length).fill("0"), ...right];
-    return groups.flatMap((group) => {
-        const value = parseInt(group, 16);
-        return [value >> 8, value & 0xff];
-    });
-}
-
-/** The RFC 5952 text of 16 IPv6 bytes: lower case, no leading zeros, the longest zero run as `::`. */
-function ipv6Text(bytes: readonly number[]): string {
-    const groups = Array.from({ length: 8 }, (_, i) => ((bytes[2 * i] ?? 0) << 8) | (bytes[2 * i + 1] ?? 0));
-    let bestStart = -1;
-    let bestLength = 0;
-    for (let i = 0; i < 8; i++) {
-        let length = 0;
-        while (i + length < 8 && groups[i + length] === 0) length++;
-        if (length > bestLength && length >= 2) {
-            bestStart = i;
-            bestLength = length;
-        }
-    }
-    const hex = groups.map((group) => group.toString(16));
-    if (bestStart === -1) return hex.join(":");
-    return `${hex.slice(0, bestStart).join(":")}::${hex.slice(bestStart + bestLength).join(":")}`;
 }
 
 /**
@@ -368,8 +338,13 @@ function optionalByte(parsed: ParsedArgs, name: string): number | undefined {
     return flag(parsed, name) === undefined ? undefined : intFlag(parsed, name, 0, { min: 0, max: 255 });
 }
 
-/** The rule flags as one validated rule; every usage error is raised before any StackIT call. */
-function parseRule(parsed: ParsedArgs, usage: string, allowDescription: boolean): RuleSpec {
+/**
+ * The rule flags as one validated rule; every usage error is raised before any StackIT call.
+ * The protocol/family checks and the description apply to `add` only: a rule made in the portal
+ * must stay removable by flags.
+ */
+function parseRule(parsed: ParsedArgs, usage: string, mode: "add" | "remove"): RuleSpec {
+    const adding = mode === "add";
     const direction = parseDirection(flag(parsed, "--direction"), usage);
     const rawProtocol = flag(parsed, "--protocol");
     const protocol = rawProtocol === undefined ? undefined : parseProtocol(rawProtocol);
@@ -381,7 +356,8 @@ function parseRule(parsed: ParsedArgs, usage: string, allowDescription: boolean)
                 : `--port only works with --protocol tcp or udp, not '${rawProtocol}'`,
         );
     }
-    const port = rawPort === undefined ? undefined : parsePort(rawPort);
+    const parsedPort = rawPort === undefined ? undefined : parsePort(rawPort);
+    const port = parsedPort !== undefined && isFullPortRange(parsedPort) ? undefined : parsedPort;
     const icmpType = optionalByte(parsed, "--icmp-type");
     const icmpCode = optionalByte(parsed, "--icmp-code");
     if (icmpType !== undefined || icmpCode !== undefined) {
@@ -399,7 +375,9 @@ function parseRule(parsed: ParsedArgs, usage: string, allowDescription: boolean)
     }
     const range = rawRange === undefined ? undefined : parseIpRange(rawRange);
     const rawEthertype = flag(parsed, "--ethertype");
-    let ethertype: Ethertype = range?.ethertype ?? "IPv4";
+    const ipv6Only = protocolIn(protocol, IPV6_ONLY_PROTOCOLS.names, IPV6_ONLY_PROTOCOLS.numbers);
+    const ipv4Only = protocolIn(protocol, IPV4_ONLY_PROTOCOLS.names, IPV4_ONLY_PROTOCOLS.numbers);
+    let ethertype: Ethertype = range?.ethertype ?? (ipv6Only ? "IPv6" : "IPv4");
     if (rawEthertype !== undefined) {
         const given =
             rawEthertype.toLowerCase() === "ipv4" ? "IPv4" : rawEthertype.toLowerCase() === "ipv6" ? "IPv6" : undefined;
@@ -411,7 +389,18 @@ function parseRule(parsed: ParsedArgs, usage: string, allowDescription: boolean)
         }
         ethertype = given;
     }
-    const description = allowDescription ? optionalDescription(parsed) : undefined;
+    if (adding && ipv6Only && ethertype === "IPv4") {
+        throw usageError(
+            `--protocol ${rawProtocol ?? ""} is IPv6 only and cannot be used with IPv4 (--ethertype or --ip-range)`,
+        );
+    }
+    if (adding && ipv4Only && ethertype === "IPv6") {
+        throw usageError(
+            `--protocol ${rawProtocol ?? ""} is IPv4 only and cannot be used with IPv6 (--ethertype or --ip-range)`,
+            ["Use `--protocol ipv6-icmp` for IPv6"],
+        );
+    }
+    const description = adding ? optionalPassable(parsed, "--description") : undefined;
     return {
         direction,
         ethertype,
@@ -528,7 +517,7 @@ async function ruleAdd(args: string[]): Promise<string> {
     const usage = `${command} <group> --direction <ingress|egress> [--protocol <p>] [--port <n|min-max>] [--ip-range <cidr>] --confirm`;
     const parsed = parseArgs(args, ADD_SPECS, command);
     const [ref = ""] = expectPositionals(parsed, 1, 1, usage);
-    const rule = parseRule(parsed, usage, true);
+    const rule = parseRule(parsed, usage, "add");
     const context = await resolveContext(contextFlags(parsed));
     const project = requireProject(context);
     const group = await findOne(SECURITY_GROUP, ref, context, project);
@@ -681,7 +670,7 @@ async function ruleRemove(args: string[]): Promise<string> {
         throw usageError(`invalid rule ID '${ruleId}' - expected a UUID`, [rulesHint]);
     }
     const selector: { id: string } | { wanted: RuleSpec } =
-        ruleId === undefined ? { wanted: parseRule(parsed, usage, false) } : { id: ruleId };
+        ruleId === undefined ? { wanted: parseRule(parsed, usage, "remove") } : { id: ruleId };
     const project = requireProject(context);
     const group = await findOne(SECURITY_GROUP, ref, context, project);
     assertUnmanaged("security group", group);
@@ -695,7 +684,7 @@ async function ruleRemove(args: string[]): Promise<string> {
         return out(
             block({ security_group: groupName, rule: text, result: "no such rule (no-op)" }),
             helpBlock([
-                `Rules match on --ethertype too (default IPv4); run \`${showCommand("security-group", groupId, context)}\``,
+                `Rules match on --ethertype too (default IPv4; IPv6 with an IPv6 --ip-range or an IPv6-only protocol); run \`${showCommand("security-group", groupId, context)}\``,
             ]),
         );
     }
@@ -765,7 +754,7 @@ export const SECURITY_GROUP_HELP = resourceHelp(
             ["delete", "--confirm (preview without it), --project, --region"],
             [
                 "rule add,rule remove",
-                "--direction <ingress|egress> (required when adding or removing by flags), --protocol <name|0-255> (tcp, udp, icmp, ipv6-icmp (alias icmpv6), ah, dccp, egp, esp, gre, igmp, ipip, ipv6-encap, ipv6-frag, ipv6-nonxt, ipv6-opts, ipv6-route, ospf, pgm, rsvp, sctp, udplite, vrrp), --port <n|min-max> (tcp/udp only, needs --protocol), --ip-range <cidr> (a bare IP becomes /32 or /128), --remote-group <id|name> (not with --ip-range), --ethertype <IPv4|IPv6> (default IPv4; IPv6 with an IPv6 --ip-range), --icmp-type <0-255> --icmp-code <0-255> (together; icmp/ipv6-icmp only), --confirm (preview without it), --project, --region",
+                "--direction <ingress|egress> (required when adding or removing by flags), --protocol <name|0-255> (tcp, udp, icmp, ipv6-icmp (alias icmpv6), ah, dccp, egp, esp, gre, igmp, ipip, ipv6-encap, ipv6-frag, ipv6-nonxt, ipv6-opts, ipv6-route, ospf, pgm, rsvp, sctp, udplite, vrrp), --port <n|min-max> (tcp/udp only, needs --protocol), --ip-range <cidr> (a bare IP becomes /32 or /128), --remote-group <id|name> (not with --ip-range), --ethertype <IPv4|IPv6> (default IPv4; IPv6 with an IPv6 --ip-range or an IPv6-only protocol such as ipv6-icmp), --icmp-type <0-255> --icmp-code <0-255> (together; icmp/ipv6-icmp only), --confirm (preview without it), --project, --region",
             ],
             ["rule add", "--description <text>"],
             ["rule remove", "<rule-id> instead of the rule flags (the ID `security-group show` prints)"],

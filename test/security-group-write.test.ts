@@ -485,6 +485,68 @@ describe("security-group rule add", () => {
         expect(stdout).toContain('rule: "ingress IPv6 ipv6-icmp from ::/0"');
     });
 
+    it.each(["ipv6-icmp", "icmpv6", "58", "ipv6-route", "ipv6-frag", "ipv6-nonxt", "ipv6-opts"])(
+        "defaults the ethertype of the IPv6-only protocol %s to IPv6",
+        async (protocol) => {
+            fakeStackit(ROUTES);
+            const { stdout } = await add("--direction", "ingress", "--protocol", protocol);
+            expect(stdout).toContain("rule: ingress IPv6 ");
+        },
+    );
+
+    it("keeps IPv4 as the default for ipv6-encap, which also runs over IPv4", async () => {
+        fakeStackit(ROUTES);
+        const { stdout } = await add("--direction", "ingress", "--protocol", "ipv6-encap");
+        expect(stdout).toContain("rule: ingress IPv4 ipv6-encap");
+    });
+
+    it("treats --port 1-65535 as no port range: no port flags in the create call", async () => {
+        const calls = fakeStackit({ ...ROUTES, "security-group rule create": ok(JSON.stringify({ id: NEW_RULE })) });
+        await add(
+            "--direction",
+            "ingress",
+            "--protocol",
+            "tcp",
+            "--port",
+            "1-65535",
+            "--ip-range",
+            "192.0.2.0/24",
+            "--confirm",
+        );
+        const args = writeCalls(calls)[0] ?? [];
+        expect(args).not.toContain("--port-range-min");
+        expect(args).not.toContain("--port-range-max");
+    });
+
+    it("--port 1-65535 matches a stored tcp rule without a port range (no-op)", async () => {
+        const web = GROUPS.find((g) => g["id"] === WEB) ?? {};
+        const rule = {
+            id: NEW_RULE,
+            direction: "ingress",
+            ethertype: "IPv4",
+            protocol: { name: "tcp", number: 6 },
+            portRange: null,
+            ipRange: "192.0.2.0/24",
+        };
+        const calls = fakeStackit({
+            ...ROUTES,
+            "security-group describe": ok(JSON.stringify({ ...web, rules: [rule] })),
+        });
+        const { stdout } = await add(
+            "--direction",
+            "ingress",
+            "--protocol",
+            "tcp",
+            "--port",
+            "1-65535",
+            "--ip-range",
+            "192.0.2.0/24",
+            "--confirm",
+        );
+        expect(stdout).toContain("result: already present (no-op)");
+        expect(writeCalls(calls)).toEqual([]);
+    });
+
     it("matches a stored rule by its normalised protocol name", async () => {
         const web = GROUPS.find((g) => g["id"] === WEB) ?? {};
         const rule = {
@@ -722,6 +784,26 @@ describe("security-group rule add", () => {
             ["--direction", "ingress", "--ip-range", "::/0", "--ethertype", "IPv4"],
             "--ethertype IPv4 does not match the IPv6 --ip-range '::/0'",
         ],
+        [
+            "an IPv6-only protocol with ethertype IPv4",
+            ["--direction", "ingress", "--protocol", "ipv6-icmp", "--ethertype", "IPv4"],
+            "--protocol ipv6-icmp is IPv6 only",
+        ],
+        [
+            "an IPv6-only protocol number with an IPv4 range",
+            ["--direction", "ingress", "--protocol", "44", "--ip-range", "10.0.0.0/8"],
+            "--protocol 44 is IPv6 only",
+        ],
+        [
+            "icmp with ethertype IPv6",
+            ["--direction", "ingress", "--protocol", "icmp", "--ethertype", "IPv6"],
+            "--protocol icmp is IPv4 only",
+        ],
+        [
+            "icmp with an IPv6 range",
+            ["--direction", "ingress", "--protocol", "1", "--ip-range", "::/0"],
+            "--protocol 1 is IPv4 only",
+        ],
         ["an unknown ethertype", ["--direction", "ingress", "--ethertype", "ipx"], "invalid --ethertype 'ipx'"],
         ["a bad CIDR", ["--direction", "ingress", "--ip-range", "10.0.0.0/33"], "invalid --ip-range '10.0.0.0/33'"],
         ["a protocol number above 255", ["--direction", "ingress", "--protocol", "256"], "a protocol number is 0-255"],
@@ -852,6 +934,51 @@ describe("security-group rule remove", () => {
         );
     });
 
+    it("finds a stored rule without a port range by --port 1-65535", async () => {
+        const web = GROUPS.find((g) => g["id"] === WEB) ?? {};
+        const rule = {
+            id: NEW_RULE,
+            direction: "ingress",
+            ethertype: "IPv4",
+            protocol: { name: "tcp", number: 6 },
+            portRange: null,
+            ipRange: "192.0.2.0/24",
+        };
+        fakeStackit({ ...ROUTES, "security-group describe": ok(JSON.stringify({ ...web, rules: [rule] })) });
+        const { stdout } = await remove(
+            "--direction",
+            "ingress",
+            "--protocol",
+            "tcp",
+            "--port",
+            "1-65535",
+            "--ip-range",
+            "192.0.2.0/24",
+        );
+        expect(stdout).toContain(`rule_id: ${NEW_RULE}`);
+    });
+
+    it("finds a stored icmp rule with ethertype IPv6 by flags (no family check on remove)", async () => {
+        const web = GROUPS.find((g) => g["id"] === WEB) ?? {};
+        const rule = {
+            id: NEW_RULE,
+            direction: "ingress",
+            ethertype: "IPv6",
+            protocol: { name: "icmp", number: 1 },
+        };
+        fakeStackit({ ...ROUTES, "security-group describe": ok(JSON.stringify({ ...web, rules: [rule] })) });
+        const { stdout, exitCode } = await remove(
+            "--direction",
+            "ingress",
+            "--protocol",
+            "icmp",
+            "--ethertype",
+            "IPv6",
+        );
+        expect(exitCode).toBe(0);
+        expect(stdout).toContain(`rule_id: ${NEW_RULE}`);
+    });
+
     it("--confirm by rule ID runs the exact argv", async () => {
         const calls = fakeStackit({ ...ROUTES, "security-group rule delete": ok("") });
         const { stdout } = await remove(RULE_HTTP, "--confirm");
@@ -947,7 +1074,7 @@ describe("security-group rule remove", () => {
                 "rule: ingress IPv4 tcp 22 from anywhere",
                 "result: no such rule (no-op)",
                 "help[1]:",
-                `  - Rules match on --ethertype too (default IPv4); run \`stackit-axi security-group show ${WEB}\``,
+                `  - Rules match on --ethertype too (default IPv4; IPv6 with an IPv6 --ip-range or an IPv6-only protocol); run \`stackit-axi security-group show ${WEB}\``,
                 "",
             ].join("\n"),
         );

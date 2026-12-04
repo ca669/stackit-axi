@@ -88,8 +88,8 @@ describe("waitSeconds", () => {
         expect(waitSwitches(0)).toEqual(["--async"]);
         expect(waitSwitches(30)).toEqual(["--async=false"]);
         expect(timeoutOption(0)).toEqual({});
-        expect(timeoutOption(30)).toEqual({ timeoutMs: 60_000 });
-        expect(timeoutOption(1200)).toEqual({ timeoutMs: 1_230_000 });
+        expect(timeoutOption(30)).toEqual({ timeoutMs: 60_000, waitSeconds: 30 });
+        expect(timeoutOption(1200)).toEqual({ timeoutMs: 1_230_000, waitSeconds: 1200 });
     });
 
     it("words the result of a waited and a not waited action", () => {
