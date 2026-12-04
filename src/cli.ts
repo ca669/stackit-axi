@@ -19,6 +19,7 @@ import {
     SKE,
     SKE_HELP,
 } from "./commands/services.js";
+import { SETUP_HELP, setupCommand } from "./commands/setup.js";
 import { UPDATE_HELP, updateCommand } from "./commands/update.js";
 import { VOLUME_HELP, VOLUME_WRITES } from "./commands/volume-write.js";
 import { DESCRIPTION } from "./description.js";
@@ -28,8 +29,8 @@ import { resourceCommand } from "./resources.js";
 import { VERSION } from "./version.js";
 
 const TOP_HELP = `usage: stackit-axi [command] [args] [flags]
-commands[15]:
-  (none)=live project overview, project, server, volume, network, public-ip, security-group, ske, postgresflex, dns, object-storage, secrets-manager, context, auth, update
+commands[16]:
+  (none)=live project overview, project, server, volume, network, public-ip, security-group, ske, postgresflex, dns, object-storage, secrets-manager, context, auth, setup, update
 flags[7]:
   --project <project-id>, --region <region> (on every resource command), --confirm (writes; preview without it), --limit/--full/--fields (on lists), --json (JSON instead of TOON, anywhere), --help/-h (after the command; alone for this page), -v/-V/--version
 notes:
@@ -38,6 +39,7 @@ notes:
   Resources managed by SKE or a load balancer are never changed.
   Project and region come from --project/--region, then \`stackit-axi context set\`, then the stackit CLI config; region defaults to eu01.
   Read-only mode (set by the owner, shown by \`stackit-axi context\`) refuses every write and auth login/logout.
+  \`stackit-axi setup hooks\` installs a SessionStart hook for this directory (opt-in, previews until --confirm).
   \`stackit-axi update\` reports whether a newer stackit-axi is published; it never installs anything.
 examples:
   stackit-axi
@@ -66,6 +68,7 @@ const COMMAND_HELP: Readonly<Record<string, string>> = {
     "secrets-manager": SECRETS_MANAGER_HELP,
     context: CONTEXT_HELP,
     auth: AUTH_HELP_TEXT,
+    setup: SETUP_HELP,
     update: UPDATE_HELP,
 };
 
@@ -86,6 +89,7 @@ function handlers(stderr: Writer): Readonly<Record<string, Handler>> {
         "secrets-manager": resourceCommand(SECRETS_MANAGER),
         context: contextCommand,
         auth: (args) => authCommand(args, stderr),
+        setup: setupCommand,
         // Shadows the SDK's built-in `update`, which would install the latest version without asking.
         update: updateCommand,
     };

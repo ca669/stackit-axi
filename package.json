@@ -25,6 +25,7 @@
     },
     "files": [
         "dist",
+        "skills/stackit-axi",
         "README.md"
     ],
     "engines": {
@@ -37,6 +38,8 @@
     "scripts": {
         "build": "tsc -p tsconfig.json && node -e \"require('fs').chmodSync('dist/bin/stackit-axi.js', 0o755)\"",
         "prepare": "npm run build",
+        "build:skill": "npm run build && node scripts/build-skill.mjs",
+        "check:skill": "npm run build && node scripts/build-skill.mjs --check",
         "test": "vitest run",
         "lint": "eslint . --max-warnings 0",
         "typecheck": "tsc --noEmit -p tsconfig.test.json",

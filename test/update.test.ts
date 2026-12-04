@@ -110,8 +110,8 @@ describe("update", () => {
         const short = await run(["update", "-h"]);
         expect(short.stdout).toContain("usage: stackit-axi update [--check]");
         const top = await run(["--help"]);
-        expect(top.stdout).toContain("commands[15]:");
-        expect(top.stdout).toContain("context, auth, update");
+        expect(top.stdout).toContain("commands[16]:");
+        expect(top.stdout).toContain("context, auth, setup, update");
         expect(top.stdout).toContain("it never installs anything");
         expect(top.stdout).not.toContain("built-in");
         expect(top.stdout).not.toContain("Upgrade");
