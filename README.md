@@ -169,6 +169,19 @@ npm run check         # all of the above
 
 Tests drive `main({ argv, stdout, stderr })` with a fake executor fed from `test/fixtures/*.json` (synthetic, shaped like stackit CLI 0.51.0 JSON) and assert the exact argv passed to stackit.
 
+## Releasing
+
+CI (`.github/workflows/ci.yml`) runs `npm run check` on Node 22 and 24 for every push to `main` and every pull request, and runs the built binary on Node 20.
+
+A version tag publishes to npm (`.github/workflows/release.yml`) through npm Trusted Publishing, with provenance and without an npm token in GitHub:
+
+```sh
+npm version patch          # or minor / major: bumps package.json, commits, tags v<version>
+git push --follow-tags     # the tag starts the release workflow
+```
+
+The workflow fails when the tag does not match the version in `package.json`; `prepublishOnly` runs `npm run check` before the upload.
+
 ## Open points
 
 - Session hook / Agent Skill (`setup hooks`, a generated skill).
