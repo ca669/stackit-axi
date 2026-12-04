@@ -43,7 +43,8 @@
         "format": "prettier --write .",
         "format:check": "prettier --check .",
         "check": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run build",
-        "prepublishOnly": "npm run check"
+        "prepublishOnly": "npm run check",
+        "version": "node -e \"const fs=require('fs');const f='src/version.ts';const v=require('./package.json').version;fs.writeFileSync(f,fs.readFileSync(f,'utf8').replace(/VERSION = .*;/,'VERSION = '+JSON.stringify(v)+';'))\" && git add src/version.ts"
     },
     "dependencies": {
         "@toon-format/toon": "^4.4.0",

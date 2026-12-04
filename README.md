@@ -176,7 +176,7 @@ CI (`.github/workflows/ci.yml`) runs `npm run check` on Node 22 and 24 for every
 A version tag publishes to npm (`.github/workflows/release.yml`) through npm Trusted Publishing, with provenance and without an npm token in GitHub:
 
 ```sh
-npm version patch          # or minor / major: bumps package.json, commits, tags v<version>
+npm version patch          # or minor / major: bumps package.json and src/version.ts, commits, tags v<version>
 git push --follow-tags     # the tag starts the release workflow
 ```
 
