@@ -69,5 +69,6 @@ jobs:
               with:
                   name: package
                   path: pack
-            # Publishing the tarball runs no lifecycle scripts from the project.
-            - run: npm stage publish pack/*.tgz --provenance --access public
+            # Publishing the tarball runs no lifecycle scripts from the project. The `./` keeps npm from
+            # reading `pack/<file>.tgz` as a GitHub shorthand (owner/repo).
+            - run: npm stage publish ./pack/*.tgz --provenance --access public
