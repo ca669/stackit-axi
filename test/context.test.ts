@@ -1,6 +1,15 @@
-import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+    chmodSync,
+    lstatSync,
+    mkdirSync,
+    readdirSync,
+    readFileSync,
+    statSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { EMPTY_CONFIG, fakeStackit, ok, OTHER_PROJECT, PROJECT, resourceCalls, run, useSandbox } from "./helpers.js";
 
 const sandbox = useSandbox();
@@ -74,13 +83,70 @@ describe("context", () => {
         expect(again.stdout).toContain("result: no context file (no-op)");
     });
 
-    it("a corrupt context file reads as empty", async () => {
+    it.each([
+        ["empty", "", "it is empty"],
+        ["blank", "  \n", "it is empty"],
+        ["not JSON", "{not json", "it is not valid JSON"],
+        ["an array", "[]", "it is not a JSON object"],
+        ["null", "null", "it is not a JSON object"],
+        ["a projectId that is no UUID", '{"projectId": "nope"}', "projectId is not a project ID (UUID)"],
+        ["a projectId that is no string", '{"projectId": 1}', "projectId is not a project ID (UUID)"],
+        ["an empty projectId", '{"projectId": ""}', "projectId is not a project ID (UUID)"],
+        ["a region that is no region", '{"region": "EU-1"}', "region is not a region like eu01"],
+        ["a region that is no string", '{"region": null}', "region is not a region like eu01"],
+    ])("a context file that is %s is CONFIG_ERROR, before any call", async (_label, content, reason) => {
         mkdirSync(join(sandbox.dir(), "config"), { recursive: true });
-        writeFileSync(contextFile(), "{not json");
+        writeFileSync(contextFile(), content);
+        const calls = fakeStackit({});
+        const { stdout, exitCode } = await run(["server", "list"]);
+        expect(exitCode).toBe(1);
+        expect(stdout).toContain(`context file ${contextFile()} is corrupt: ${reason}`);
+        expect(stdout).toContain("code: CONFIG_ERROR");
+        expect(stdout).toContain(
+            "Run `stackit-axi context clear` to remove it, then `stackit-axi context set --project <project-id>`",
+        );
+        expect(calls).toEqual([]);
+    });
+
+    it("a context file without keys, or with other keys only, reads as empty", async () => {
+        mkdirSync(join(sandbox.dir(), "config"), { recursive: true });
+        writeFileSync(contextFile(), '{"other": 1}');
         fakeStackit({});
         const { stdout, exitCode } = await run(["context"]);
         expect(exitCode).toBe(0);
         expect(stdout).toContain("project_source: stackit-cli");
+    });
+
+    it("context and context set report a corrupt file, and context clear removes it", async () => {
+        mkdirSync(join(sandbox.dir(), "config"), { recursive: true });
+        writeFileSync(contextFile(), "{not json");
+        fakeStackit({});
+        expect((await run(["context"])).stdout).toContain("code: CONFIG_ERROR");
+        expect((await run(["context", "set", "--project", OTHER_PROJECT])).stdout).toContain("code: CONFIG_ERROR");
+        process.exitCode = undefined;
+        const cleared = await run(["context", "clear"]);
+        expect(cleared.exitCode).toBe(0);
+        expect(cleared.stdout).toContain("result: cleared");
+        const set = await run(["context", "set", "--project", OTHER_PROJECT]);
+        expect(set.exitCode).toBe(0);
+        expect(set.stdout).toContain("result: saved");
+    });
+
+    it("set replaces a symlink at context.json with a regular file and leaves its target untouched", async () => {
+        const dir = join(sandbox.dir(), "config");
+        mkdirSync(dir, { recursive: true });
+        const target = join(sandbox.dir(), "target.json");
+        const kept = JSON.stringify({ region: "eu02" });
+        writeFileSync(target, kept);
+        symlinkSync(target, contextFile());
+        fakeStackit({});
+        const { exitCode } = await run(["context", "set", "--project", OTHER_PROJECT]);
+        expect(exitCode).toBe(0);
+        expect(lstatSync(contextFile()).isFile()).toBe(true);
+        expect(statSync(contextFile()).mode & 0o777).toBe(0o600);
+        expect(JSON.parse(readFileSync(contextFile(), "utf-8"))).toEqual({ region: "eu02", projectId: OTHER_PROJECT });
+        expect(readFileSync(target, "utf-8")).toBe(kept);
+        expect(readdirSync(dir)).toEqual(["context.json"]);
     });
 
     it("reads the stackit CLI config at most once per process", async () => {
@@ -100,6 +166,43 @@ describe("context", () => {
 });
 
 const MISSING_CLI = { stdout: "", stderr: "", exitCode: null, errorCode: "ENOENT" };
+
+describe("invalid STACKIT_AXI_CLI without a project", () => {
+    it("server list reports CONFIG_ERROR, not NO_PROJECT, without any call", async () => {
+        const calls = fakeStackit({});
+        vi.stubEnv("STACKIT_AXI_CLI", "/tmp/evil");
+        try {
+            const { stdout, exitCode } = await run(["server", "list"]);
+            expect(exitCode).toBe(1);
+            expect(stdout).toContain(
+                "error: STACKIT_AXI_CLI '/tmp/evil' is not an absolute path to a binary named stackit or stackit.exe",
+            );
+            expect(stdout).toContain("code: CONFIG_ERROR");
+            expect(stdout).not.toContain("NO_PROJECT");
+            expect(calls).toEqual([]);
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    });
+
+    it("context shows it as the stackit state, not `project: not set`", async () => {
+        fakeStackit({});
+        vi.stubEnv("STACKIT_AXI_CLI", "relative/stackit");
+        try {
+            const { stdout, exitCode } = await run(["context"]);
+            expect(exitCode).toBe(0);
+            expect(stdout).toContain(
+                "stackit: \"unavailable (CONFIG_ERROR: STACKIT_AXI_CLI 'relative/stackit' is not an absolute path to a binary named stackit or stackit.exe)\"",
+            );
+            expect(stdout).toContain(
+                "Set STACKIT_AXI_CLI to the absolute path of the stackit binary, or unset it to use `stackit` from PATH",
+            );
+            expect(stdout).not.toContain("project: not set");
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    });
+});
 
 describe("missing stackit CLI without a project", () => {
     it("server list reports CLI_NOT_FOUND, not NO_PROJECT", async () => {
@@ -153,6 +256,34 @@ describe("region sources reach the stackit argv", () => {
 });
 
 describe("context file errors", () => {
+    it.skipIf(process.getuid?.() === 0)("an unreadable context file is CONFIG_ERROR, before any call", async () => {
+        mkdirSync(join(sandbox.dir(), "config"), { recursive: true });
+        writeFileSync(contextFile(), JSON.stringify({ projectId: OTHER_PROJECT }));
+        chmodSync(contextFile(), 0o000);
+        try {
+            const calls = fakeStackit({});
+            const { stdout, exitCode } = await run(["server", "list"]);
+            expect(exitCode).toBe(1);
+            expect(stdout).toContain(`cannot read ${contextFile()}: permission denied`);
+            expect(stdout).toContain("code: CONFIG_ERROR");
+            expect(stdout).toContain(
+                `Check the permissions of ${join(sandbox.dir(), "config")}, or set STACKIT_AXI_CONFIG_DIR to a writable directory`,
+            );
+            expect(stdout).not.toContain("context clear");
+            expect(calls).toEqual([]);
+        } finally {
+            chmodSync(contextFile(), 0o600);
+        }
+    });
+
+    it("a directory at the context file path is CONFIG_ERROR", async () => {
+        mkdirSync(contextFile(), { recursive: true });
+        fakeStackit({});
+        const { stdout, exitCode } = await run(["server", "list"]);
+        expect(exitCode).toBe(1);
+        expect(stdout).toContain(`cannot read ${contextFile()}: it is a directory`);
+    });
+
     it.skipIf(process.getuid?.() === 0)("a write failure is CONFIG_ERROR with the path and reason", async () => {
         const dir = join(sandbox.dir(), "config");
         mkdirSync(dir, { recursive: true, mode: 0o500 });

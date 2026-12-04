@@ -1,4 +1,7 @@
 import { spawn } from "node:child_process";
+import { realpathSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, resolve, sep, win32 } from "node:path";
+import { ownerHome, readOnlySource } from "./config.js";
 import { axiError, type AxiError, usageError } from "./errors.js";
 import { obj } from "./render.js";
 
@@ -143,6 +146,14 @@ const WRITE_ALLOWED: Readonly<Record<string, WriteAllowed>> = {
 
 export const WRITE_COMMANDS: readonly string[] = Object.keys(WRITE_ALLOWED);
 
+/** Refused in read-only mode: every write and the commands that change the stackit CLI's login. */
+const READ_ONLY_REFUSED: ReadonlySet<string> = new Set([
+    ...WRITE_COMMANDS,
+    "auth login",
+    "auth activate-service-account",
+    "auth logout",
+]);
+
 /** Read and write command paths. */
 export const ALLOWED_COMMANDS: readonly string[] = [...Object.keys(ALLOWED), ...WRITE_COMMANDS];
 
@@ -202,11 +213,10 @@ export interface CallSpec {
     timeoutMs?: number;
     /** The `--wait` the user gave; a timeout reports it instead of the process timeout. */
     waitSeconds?: number;
-    /**
-     * Auth commands: no `-o json`, no `--verbosity error` (the login prints the browser URL
-     * on stderr), no project or region, and stdout is not parsed.
-     */
+    /** Auth commands: no `-o json`, no project or region, and stdout is not parsed. */
     raw?: boolean;
+    /** Raw calls only: the `--verbosity` to pin (`info` for the login, which prints the browser URL as info). */
+    verbosity?: "info" | "error";
     onStderr?: (chunk: string) => void;
     failure?: FailureContext;
 }
@@ -260,11 +270,145 @@ export function buildArgv(spec: CallSpec): string[] {
         for (const one of typeof value === "string" ? [value] : value) argv.push(name, one);
     }
     argv.push(...(spec.switches ?? []));
-    if (spec.raw) return argv;
+    if (spec.raw) {
+        if (spec.verbosity !== undefined) argv.push("--verbosity", spec.verbosity);
+        return argv;
+    }
     argv.push("-o", "json", "--verbosity", "error");
     if (spec.project) argv.push("-p", spec.project);
     if (spec.region) argv.push("--region", spec.region);
     return argv;
+}
+
+/** Passed to the stackit CLI when set, besides every `LC_*`; anything else (all `STACKIT_*` included) is dropped. */
+const PASSED_ENV: ReadonlySet<string> = new Set([
+    "PATH",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+    "TMPDIR",
+    "TMP",
+    "TEMP",
+    "LANG",
+    "LANGUAGE",
+    "TZ",
+    "TERM",
+    "NO_COLOR",
+    "XDG_RUNTIME_DIR",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "DISPLAY",
+    "WAYLAND_DISPLAY",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy",
+    "SYSTEMROOT",
+    "SystemRoot",
+    "WINDIR",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "USERPROFILE",
+    "PATHEXT",
+    "COMSPEC",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    // xdg-open needs these to reach the display and the default browser for `auth login` on Linux desktops.
+    "XAUTHORITY",
+    "XDG_CURRENT_DESKTOP",
+    "XDG_DATA_DIRS",
+    // The stackit CLI opens the login browser through these on WSL.
+    "WSL_DISTRO_NAME",
+    "WSL_INTEROP",
+]);
+
+/**
+ * Set from the owner home on Windows instead of passed: Go's os.UserConfigDir() there is
+ * %AppData%, so an inherited value would redirect the stackit config (and its endpoints).
+ */
+const WINDOWS_HOME_DIRS: readonly string[] = ["APPDATA", "LOCALAPPDATA", "USERPROFILE"];
+
+/**
+ * The stackit CLI's environment: only the passed keys, and HOME (on Windows also the profile
+ * directories) from the caller. The CLI reads every `STACKIT_*` variable (custom endpoints would
+ * receive the token) and finds its config via HOME. Windows keys keep their casing but match without it.
+ */
+export function childEnv(
+    source: NodeJS.ProcessEnv,
+    home: string,
+    platform: NodeJS.Platform = process.platform,
+): Record<string, string> {
+    const windows = platform === "win32";
+    const fold = (key: string): string => (windows ? key.toUpperCase() : key);
+    const passed = new Set([...PASSED_ENV].map(fold));
+    const env: Record<string, string> = {};
+    for (const [key, value] of Object.entries(source)) {
+        const name = fold(key);
+        if (value === undefined || (windows && WINDOWS_HOME_DIRS.includes(name))) continue;
+        if (passed.has(name) || name.startsWith("LC_")) env[key] = value;
+    }
+    env["HOME"] = home;
+    if (windows) {
+        env["USERPROFILE"] = home;
+        env["APPDATA"] = win32.join(home, "AppData", "Roaming");
+        env["LOCALAPPDATA"] = win32.join(home, "AppData", "Local");
+    }
+    return env;
+}
+
+/** Whether `path` lies inside `dir`; on APFS and NTFS a differently cased path names the same file. */
+export function isInsideDir(dir: string, path: string, platform: NodeJS.Platform = process.platform): boolean {
+    const fold = (value: string): string =>
+        platform === "darwin" || platform === "win32" ? value.toLowerCase() : value;
+    return fold(path).startsWith(fold(`${dir}${sep}`));
+}
+
+/** The real path of `path`, or of its nearest existing ancestor with the rest appended; the path itself when nothing resolves. */
+function realPathLoose(path: string): string {
+    const absolute = resolve(path);
+    try {
+        return realpathSync.native(absolute);
+    } catch {
+        const parent = dirname(absolute);
+        return parent === absolute ? absolute : join(realPathLoose(parent), basename(absolute));
+    }
+}
+
+/** Whether two paths name the same file or directory; on APFS and NTFS a differently cased path is the same one. */
+export function samePath(a: string, b: string, platform: NodeJS.Platform = process.platform): boolean {
+    const fold = (value: string): string =>
+        platform === "darwin" || platform === "win32" ? value.toLowerCase() : value;
+    return fold(realPathLoose(a)) === fold(realPathLoose(b));
+}
+
+function realOrSelf(path: string): string {
+    try {
+        return realpathSync.native(path);
+    } catch {
+        return path;
+    }
+}
+
+/** The stackit CLI's config directories, as real paths where they exist. */
+function stackitConfigDirs(): string[] {
+    const home = ownerHome();
+    const xdg = process.env["XDG_CONFIG_HOME"];
+    const appData = process.env["APPDATA"];
+    return [
+        join(home, "Library", "Application Support", "stackit"),
+        join(home, ".config", "stackit"),
+        ...(xdg ? [join(xdg, "stackit")] : []),
+        join(home, ".stackit"),
+        // On Windows the stackit CLI runs with APPDATA forced to this dir (see `childEnv`).
+        join(home, "AppData", "Roaming", "stackit"),
+        ...(appData ? [join(appData, "stackit")] : []),
+    ].map(realOrSelf);
+}
+
+/** Whether a real path lies inside a stackit CLI config directory, which holds its credentials. */
+export function inStackitConfigDir(realPath: string): boolean {
+    return stackitConfigDirs().some((dir) => isInsideDir(dir, realPath));
 }
 
 /** Spawns the stackit CLI without a shell and with stdin closed, so it can never wait for input. */
@@ -273,7 +417,12 @@ export const spawnExecutor: Executor = (bin, args, options) =>
         const stdout: Buffer[] = [];
         const stderr: Buffer[] = [];
         let timedOut = false;
-        const child = spawn(bin, [...args], { stdio: ["ignore", "pipe", "pipe"], shell: false, windowsHide: true });
+        const child = spawn(bin, [...args], {
+            stdio: ["ignore", "pipe", "pipe"],
+            shell: false,
+            windowsHide: true,
+            env: childEnv(process.env, ownerHome()),
+        });
         const timer = setTimeout(() => {
             timedOut = true;
             child.kill("SIGKILL");
@@ -305,14 +454,35 @@ export function setExecutorForTests(replacement: Executor | undefined): void {
     executor = replacement ?? spawnExecutor;
 }
 
+const BINARY_NAMES = ["stackit", "stackit.exe"];
+
+/** `stackit` from PATH, or STACKIT_AXI_CLI when it is an absolute path to a binary named stackit. */
 function stackitBinary(): string {
     const override = process.env["STACKIT_AXI_CLI"];
-    return override && override !== "" ? override : "stackit";
+    if (override === undefined || override === "") return "stackit";
+    if (!isAbsolute(override) || !BINARY_NAMES.includes(basename(override))) {
+        throw axiError(
+            `STACKIT_AXI_CLI '${override}' is not an absolute path to a binary named stackit or stackit.exe`,
+            "CONFIG_ERROR",
+            ["Set STACKIT_AXI_CLI to the absolute path of the stackit binary, or unset it to use `stackit` from PATH"],
+        );
+    }
+    return override;
+}
+
+/** Throws READ_ONLY when the owner turned read-only mode on; `command` is the refused command, e.g. `stackit server stop`. */
+export function refuseInReadOnlyMode(command: string): void {
+    const source = readOnlySource();
+    if (source === undefined) return;
+    throw axiError(`read-only mode is on (${source}): \`${command}\` is refused`, "READ_ONLY", [
+        `The owner turns it off by removing "readOnly" from ${source}`,
+    ]);
 }
 
 /** Runs one allowlisted command and returns the raw result; a failed run throws a classified error. */
 export async function runStackitRaw(spec: CallSpec): Promise<ExecResult> {
     assertAllowed(spec);
+    if (READ_ONLY_REFUSED.has(spec.command)) refuseInReadOnlyMode(`stackit ${spec.command}`);
     const timeoutMs = spec.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const options: ExecOptions = { timeoutMs };
     if (spec.onStderr) options.onStderr = spec.onStderr;

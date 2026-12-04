@@ -22,7 +22,7 @@ const ERRNO_TEXT: Readonly<Record<string, string>> = {
 };
 
 /** The errno code of a Node.js file-system error, if it has one. */
-function errnoCode(error: unknown): string | undefined {
+export function errnoCode(error: unknown): string | undefined {
     return error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : undefined;
 }
 

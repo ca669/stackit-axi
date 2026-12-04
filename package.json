@@ -47,8 +47,8 @@
         "version": "node -e \"const fs=require('fs');const f='src/version.ts';const v=require('./package.json').version;fs.writeFileSync(f,fs.readFileSync(f,'utf8').replace(/VERSION = .*;/,'VERSION = '+JSON.stringify(v)+';'))\" && git add src/version.ts"
     },
     "dependencies": {
-        "@toon-format/toon": "^4.4.0",
-        "axi-sdk-js": "^0.1.14"
+        "@toon-format/toon": "4.4.0",
+        "axi-sdk-js": "0.1.14"
     },
     "devDependencies": {
         "@eslint/js": "^10.0.1",

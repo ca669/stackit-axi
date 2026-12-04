@@ -3,6 +3,7 @@ import { readContext } from "./config.js";
 import { AxiError, axiError, usageError } from "./errors.js";
 import { obj, shellQuote, str } from "./render.js";
 import { NO_PROJECT_HELP, runStackit } from "./stackit.js";
+import { isRegion, isUuid } from "./validate.js";
 
 export type ContextSource = "flag" | "stackit-axi" | "stackit-cli" | "default" | "not set";
 
@@ -27,13 +28,6 @@ export interface ContextFlags {
 const DEFAULT_REGION = "eu01";
 export const CONTEXT_FLAGS: readonly FlagSpec[] = [{ name: "--project" }, { name: "--region" }];
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const REGION = /^[a-z]{2}\d{2}$/;
-
-export function isUuid(value: string): boolean {
-    return UUID.test(value);
-}
-
 export function validateProject(value: string): string {
     if (!isUuid(value)) {
         throw usageError(`invalid --project '${value}' - expected a project ID (UUID)`, [
@@ -44,7 +38,7 @@ export function validateProject(value: string): string {
 }
 
 export function validateRegion(value: string): string {
-    if (!REGION.test(value)) throw usageError(`invalid --region '${value}' - expected a region like eu01`);
+    if (!isRegion(value)) throw usageError(`invalid --region '${value}' - expected a region like eu01`);
     return value;
 }
 
@@ -137,13 +131,18 @@ function noProjectError(): AxiError {
     return axiError("no project selected", "NO_PROJECT", NO_PROJECT_HELP);
 }
 
+/** stackit CLI failures that explain a missing project better than NO_PROJECT does. */
+const PASSED_CLI_ERRORS: ReadonlySet<string> = new Set(["CLI_NOT_FOUND", "TIMEOUT", "CONFIG_ERROR"]);
+
 /**
- * The error that explains a missing project: the stackit CLI itself is missing or hung
- * (reported as such), or no source has a project (NO_PROJECT).
+ * The error that explains a missing project: the stackit CLI itself is missing, hung or
+ * misconfigured (reported as such), or no source has a project (NO_PROJECT).
  */
 export function missingProjectError(context: ResolvedContext): AxiError {
     const code = context.cliError?.code;
-    if (context.cliError !== undefined && (code === "CLI_NOT_FOUND" || code === "TIMEOUT")) return context.cliError;
+    if (context.cliError !== undefined && code !== undefined && PASSED_CLI_ERRORS.has(code)) {
+        return context.cliError;
+    }
     return noProjectError();
 }
 

@@ -6,6 +6,7 @@ import {
     fixture,
     ok,
     OTHER_PROJECT,
+    PROJECT,
     resourceCalls,
     type Route,
     run,
@@ -54,15 +55,27 @@ describe("security-group create", () => {
         expect(stdout).toBe(
             [
                 "preview:",
+                `  project: Analytics (${PROJECT})`,
+                "  region: eu01",
                 "  name: api",
                 "  stateful: yes - return traffic is allowed automatically",
                 "  effect: creates the security group; add rules with `security-group rule add`",
                 "  result: NOT executed - add --confirm",
                 "help[1]:",
-                "  - Run `stackit-axi security-group create --name api --confirm` to execute",
+                `  - Run \`stackit-axi security-group create --name api --project ${PROJECT} --region eu01 --confirm\` to execute`,
                 "",
             ].join("\n"),
         );
+    });
+
+    it("a timeout says not to retry blindly and to check the list first", async () => {
+        fakeStackit({ ...ROUTES, "security-group create": { stdout: "", stderr: "", exitCode: null, timedOut: true } });
+        const { stdout, exitCode } = await run(["security-group", "create", "--name", "api", "--confirm"]);
+        expect(exitCode).toBe(1);
+        expect(stdout).toContain("code: TIMEOUT");
+        expect(stdout).toContain("Do not retry blindly: StackIT may have created the security group");
+        expect(stdout).toContain("Run `stackit-axi security-group list` and check before creating another");
+        expect(stdout).not.toContain("Retry the command");
     });
 
     it("previews a stateless group with description and labels", async () => {
@@ -200,6 +213,8 @@ describe("security-group delete", () => {
         expect(stdout).toBe(
             [
                 "preview:",
+                `  project: Analytics (${PROJECT})`,
+                "  region: eu01",
                 "  security_group: web",
                 `  id: ${WEB}`,
                 "  rules: 6",
@@ -207,7 +222,7 @@ describe("security-group delete", () => {
                 "  effect: deletes the group and its rules; StackIT refuses it while a server or another group's rule uses it",
                 "  result: NOT executed - add --confirm",
                 "help[1]:",
-                `  - Run \`stackit-axi security-group delete ${WEB} --confirm\` to execute`,
+                `  - Run \`stackit-axi security-group delete ${WEB} --project ${PROJECT} --region eu01 --confirm\` to execute`,
                 "",
             ].join("\n"),
         );
@@ -280,16 +295,39 @@ describe("security-group rule add", () => {
         expect(stdout).toBe(
             [
                 "preview:",
+                `  project: Analytics (${PROJECT})`,
+                "  region: eu01",
                 `  security_group: web (${WEB})`,
                 "  rule: ingress IPv4 tcp 8443 from anywhere",
                 "  effect: allows matching inbound traffic to every server in the group",
                 "  result: NOT executed - add --confirm",
                 "help[2]:",
-                `  - Run \`stackit-axi security-group rule add ${WEB} --direction ingress --protocol tcp --port 8443 --confirm\` to execute`,
+                `  - Run \`stackit-axi security-group rule add ${WEB} --direction ingress --protocol tcp --port 8443 --project ${PROJECT} --region eu01 --confirm\` to execute`,
                 "  - Ingress from anywhere opens the port to the internet",
                 "",
             ].join("\n"),
         );
+    });
+
+    it("a timeout says not to retry blindly and to check the group first", async () => {
+        fakeStackit({
+            ...ROUTES,
+            "security-group rule create": { stdout: "", stderr: "", exitCode: null, timedOut: true },
+        });
+        const { stdout, exitCode } = await add(
+            "--direction",
+            "ingress",
+            "--protocol",
+            "tcp",
+            "--port",
+            "8443",
+            "--confirm",
+        );
+        expect(exitCode).toBe(1);
+        expect(stdout).toContain("code: TIMEOUT");
+        expect(stdout).toContain("Do not retry blindly: StackIT may have added the rule");
+        expect(stdout).toContain(`Run \`stackit-axi security-group show ${WEB}\` and check before adding it again`);
+        expect(stdout).not.toContain("Retry the command");
     });
 
     it("previews an egress rule to a range without the internet warning", async () => {
@@ -922,13 +960,15 @@ describe("security-group rule remove", () => {
         expect(stdout).toBe(
             [
                 "preview:",
+                `  project: Analytics (${PROJECT})`,
+                "  region: eu01",
                 `  security_group: web (${WEB})`,
                 "  rule: ingress IPv4 tcp 80 from 0.0.0.0/0",
                 `  rule_id: ${RULE_HTTP}`,
                 "  effect: traffic this rule allowed is no longer allowed",
                 "  result: NOT executed - add --confirm",
                 "help[1]:",
-                `  - Run \`stackit-axi security-group rule remove ${WEB} ${RULE_HTTP} --confirm\` to execute`,
+                `  - Run \`stackit-axi security-group rule remove ${WEB} ${RULE_HTTP} --project ${PROJECT} --region eu01 --confirm\` to execute`,
                 "",
             ].join("\n"),
         );
@@ -1098,9 +1138,33 @@ describe("security-group rule remove", () => {
         expect(stdout).toContain(
             'error: "2 rules match: ingress IPv4 tcp 443 from 0.0.0.0/0 - remove one by its rule ID"',
         );
-        expect(stdout).toContain(`security-group rule remove ${WEB} ${RULE_HTTPS} --confirm`);
-        expect(stdout).toContain(`security-group rule remove ${WEB} ${RULE_HTTPS_AGAIN} --confirm`);
+        expect(stdout).toContain(
+            `security-group rule remove ${WEB} ${RULE_HTTPS} --project ${PROJECT} --region eu01 --confirm`,
+        );
+        expect(stdout).toContain(
+            `security-group rule remove ${WEB} ${RULE_HTTPS_AGAIN} --project ${PROJECT} --region eu01 --confirm`,
+        );
         expect(writeCalls(calls)).toEqual([]);
+    });
+
+    it("with several matches, the listed commands keep a --project flag and pin the region", async () => {
+        fakeStackit(ROUTES);
+        const { stdout } = await remove(
+            "--direction",
+            "ingress",
+            "--protocol",
+            "tcp",
+            "--port",
+            "443",
+            "--ip-range",
+            "0.0.0.0/0",
+            "--project",
+            PROJECT,
+        );
+        expect(stdout).toContain(
+            `security-group rule remove ${WEB} ${RULE_HTTPS} --project ${PROJECT} --region eu01 --confirm`,
+        );
+        expect(stdout).not.toContain(`--project ${PROJECT} --project`);
     });
 
     it.each([

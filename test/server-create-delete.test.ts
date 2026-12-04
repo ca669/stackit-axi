@@ -1,6 +1,8 @@
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import type { ExecResult } from "../src/stackit.js";
 import {
     DONE,
     fail,
@@ -11,6 +13,7 @@ import {
     PROJECT,
     resourceCalls,
     run,
+    type Route,
     TAIL,
     useSandbox,
     writeCalls,
@@ -281,6 +284,187 @@ describe("server create validation", () => {
     });
 });
 
+describe("server create --user-data-file content", () => {
+    function userData(name: string, content: string | Buffer): string {
+        const path = join(sandbox.dir(), name);
+        writeFileSync(path, content);
+        return path;
+    }
+
+    async function refusedWith(path: string, message: string): Promise<void> {
+        const calls = fakeStackit({});
+        const { stdout, exitCode } = await run([...IMAGE_ARGS, "--user-data-file", path]);
+        expect(exitCode).toBe(2);
+        expect(stdout).toContain(`--user-data-file '${path}' ${message}`);
+        expect(stdout).not.toContain("SECRET");
+        expect(calls).toEqual([]);
+    }
+
+    it("refuses a file over 49149 bytes", async () => {
+        const path = userData("big.yaml", `#cloud-config\n# SECRET\n${"x".repeat(49149)}`);
+        await refusedWith(path, "exceeds 49149 bytes (65535 bytes base64)");
+    });
+
+    it("refuses a binary file (a NUL byte)", async () => {
+        const path = userData("binary.yaml", Buffer.from("#cloud-config\n\0SECRET\n"));
+        await refusedWith(path, "is binary (it contains a NUL byte)");
+    });
+
+    it.each(["password: SECRET\n", "SECRET\n#cloud-config\n", " #cloud-config\n"])(
+        "refuses content that is not cloud-init user data (%j)",
+        async (content) => {
+            const path = userData("notes.txt", content);
+            await refusedWith(
+                path,
+                "must start with #cloud-config, #!, #cloud-boothook, #include, #part-handler, ## template: jinja, Content-Type: or MIME-Version: (cloud-init user data)",
+            );
+        },
+    );
+
+    it("refuses a file that starts with a UTF-8 BOM (cloud-init would ignore it)", async () => {
+        const path = userData("bom.yaml", "\uFEFF#cloud-config\n# SECRET\n");
+        await refusedWith(path, "starts with a UTF-8 byte order mark, which cloud-init does not accept");
+    });
+
+    it.each([
+        "-----BEGIN RSA PRIVATE KEY-----",
+        "-----BEGIN OPENSSH PRIVATE KEY-----",
+        "-----BEGIN PRIVATE KEY-----",
+        "-----BEGIN EC PRIVATE KEY-----",
+        "-----BEGIN PGP PRIVATE KEY BLOCK-----",
+        "---- BEGIN SSH2 ENCRYPTED PRIVATE KEY ----",
+    ])("refuses a file with a %s block", async (header) => {
+        const path = userData(
+            "keys.yaml",
+            `#cloud-config\nwrite_files:\n  - content: |\n      ${header}\n      SECRET\n`,
+        );
+        await refusedWith(path, "contains a private key; userData is readable by every project member");
+    });
+
+    it.each([
+        [
+            "an ssh_authorized_keys entry",
+            "#cloud-config\nssh_authorized_keys: [ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample user@host]\n",
+        ],
+        [
+            "a PUBLIC KEY block",
+            "#cloud-config\nwrite_files:\n  - content: |\n      -----BEGIN PUBLIC KEY-----\n      MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE\n      -----END PUBLIC KEY-----\n",
+        ],
+        [
+            "a CERTIFICATE block",
+            "#cloud-config\nca_certs:\n  trusted:\n    - |\n      -----BEGIN CERTIFICATE-----\n      MIIBszCCAVmgAwIBAgIU\n      -----END CERTIFICATE-----\n",
+        ],
+    ])("accepts a file with %s (no private key)", async (_label, content) => {
+        const path = userData("public.yaml", content);
+        fakeStackit(routes());
+        const { stdout, exitCode } = await run([...IMAGE_ARGS, "--user-data-file", path]);
+        expect(exitCode).toBe(0);
+        expect(stdout).toContain("preview:");
+    });
+
+    it("refuses a differently cased path into the stackit CLI config dir (case-insensitive filesystems)", async (ctx) => {
+        const configDir = join(sandbox.dir(), "xdg", "stackit");
+        mkdirSync(configDir, { recursive: true });
+        writeFileSync(join(configDir, "cli-auth-storage.txt"), "#cloud-config\n# SECRET\n");
+        const upper = join(sandbox.dir(), "xdg", "STACKIT", "CLI-AUTH-STORAGE.TXT");
+        if (!existsSync(upper)) ctx.skip();
+        vi.stubEnv("XDG_CONFIG_HOME", join(sandbox.dir(), "xdg"));
+        try {
+            await refusedWith(upper, "is inside a stackit CLI config directory, which holds its credentials");
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    });
+
+    it.each([
+        ["XDG_CONFIG_HOME", "xdg"],
+        ["APPDATA", "appdata"],
+    ])("refuses a file inside the stackit CLI config dir under %s, also through a symlink", async (variable, dir) => {
+        const configDir = join(sandbox.dir(), dir, "stackit");
+        mkdirSync(configDir, { recursive: true });
+        const inside = join(configDir, "cli-auth-storage.txt");
+        writeFileSync(inside, "#cloud-config\n# SECRET\n");
+        const link = join(sandbox.dir(), "innocent.yaml");
+        symlinkSync(inside, link);
+        vi.stubEnv(variable, join(sandbox.dir(), dir));
+        try {
+            for (const path of [inside, link]) {
+                await refusedWith(path, "is inside a stackit CLI config directory, which holds its credentials");
+            }
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    });
+
+    it.each([
+        ["cloud-config", "#cloud-config\npackages: [nginx]\n"],
+        ["shell script", "#!/bin/sh\necho hello\n"],
+        ["MIME multipart (any case)", "content-type: multipart/mixed; boundary=x\n"],
+        ["Jinja template", "## template: jinja\n#cloud-config\n"],
+    ])("accepts %s and previews the real path and size", async (_label, content) => {
+        const path = userData("user-data", content);
+        const link = join(sandbox.dir(), "link-to-user-data");
+        symlinkSync(path, link);
+        fakeStackit(routes());
+        const { stdout, exitCode } = await run([...IMAGE_ARGS, "--user-data-file", link]);
+        expect(exitCode).toBe(0);
+        expect(stdout).toContain(
+            `  user_data: "${realpathSync(path)} (${Buffer.byteLength(content)} bytes, not shown)"`,
+        );
+    });
+
+    /** `server create` that records the --user-data file as the stackit CLI would see it, then answers `result`. */
+    function recordingCreate(
+        result: ExecResult,
+        before: () => void = () => undefined,
+    ): { route: Route; seen: { path: string; content: string; mode: number }[] } {
+        const seen: { path: string; content: string; mode: number }[] = [];
+        const route: Route = (call) => {
+            before();
+            const value = call.args[call.args.indexOf("--user-data") + 1] ?? "";
+            const path = value.slice(1);
+            seen.push({ path, content: readFileSync(path, "utf-8"), mode: statSync(path).mode & 0o777 });
+            return result;
+        };
+        return { route, seen };
+    }
+
+    it("uploads the checked bytes from a private temp file, removed afterwards, not the user's file", async () => {
+        const path = userData("cloud-init.yaml", "#!/bin/sh\necho checked\n");
+        // The user's file is swapped after the check, right before the stackit CLI reads the upload.
+        const { route, seen } = recordingCreate(CREATED, () => {
+            writeFileSync(path, "#!/bin/sh\necho swapped\n");
+        });
+        fakeStackit({ ...routes(), "server create": route });
+        const { exitCode } = await run([...IMAGE_ARGS, "--user-data-file", path, "--confirm"]);
+        expect(exitCode).toBe(0);
+        expect(seen).toHaveLength(1);
+        const [upload] = seen;
+        expect(upload?.path.startsWith(join(tmpdir(), "stackit-axi-"))).toBe(true);
+        expect(upload?.path).not.toBe(realpathSync(path));
+        expect(upload?.content).toBe("#!/bin/sh\necho checked\n");
+        expect(upload?.mode).toBe(0o600);
+        expect(existsSync(dirname(upload?.path ?? ""))).toBe(false);
+    });
+
+    it("removes the temp dir when the create fails", async () => {
+        const path = userData("cloud-init.yaml", "#cloud-config\n");
+        const { route, seen } = recordingCreate(fail("Error: request failed (400): bad request"));
+        fakeStackit({ ...routes(), "server create": route });
+        const { exitCode } = await run([...IMAGE_ARGS, "--user-data-file", path, "--confirm"]);
+        expect(exitCode).toBe(2);
+        expect(seen[0]?.content).toBe("#cloud-config\n");
+        expect(existsSync(dirname(seen[0]?.path ?? ""))).toBe(false);
+    });
+
+    it("the preview shows the original real path, and no temp file is made", async () => {
+        const path = userData("cloud-init.yaml", "#cloud-config\n");
+        fakeStackit(routes());
+        const { stdout } = await run([...IMAGE_ARGS, "--user-data-file", path]);
+        expect(stdout).toContain(`  user_data: "${realpathSync(path)} (14 bytes, not shown)"`);
+    });
+});
+
 describe("server create", () => {
     it("is a no-op when a server with that name exists, with no other call", async () => {
         const calls = fakeStackit(routes({ "server list": ok(fixture("servers")) }));
@@ -410,7 +594,7 @@ describe("server create", () => {
                 "--labels",
                 "env=prod",
                 "--user-data",
-                `@${file}`,
+                expect.stringMatching(/^@.*stackit-axi-[^/\\]+[/\\]user-data$/),
                 "--assume-yes",
                 "--boot-volume-delete-on-termination",
                 "--async=false",
@@ -634,6 +818,8 @@ describe("server delete", () => {
         expect(stdout).toBe(
             [
                 "preview:",
+                `  project: Analytics (${PROJECT})`,
+                "  region: eu01",
                 "  server: web-1",
                 `  id: ${WEB_1}`,
                 "  status: ACTIVE (power RUNNING)",
@@ -643,7 +829,7 @@ describe("server delete", () => {
                 "  public_ips: 193.148.160.10 - not deleted",
                 "  result: NOT executed - add --confirm",
                 "help[1]:",
-                `  - Run \`stackit-axi server delete ${WEB_1} --confirm\` to execute`,
+                `  - Run \`stackit-axi server delete ${WEB_1} --project ${PROJECT} --region eu01 --confirm\` to execute`,
                 "",
             ].join("\n"),
         );

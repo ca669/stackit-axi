@@ -21,6 +21,7 @@ notes:
   \`auth login\` without flags runs \`stackit auth login\`: it opens the browser and waits up to 5 minutes for a human to finish the login (the URL is also printed on stderr). stackit-axi itself never sees credentials; the stackit CLI stores the session.
   With --service-account-key-path it runs \`stackit auth activate-service-account\` with that key file. Tokens on the command line are not supported.
   \`auth status\` checks the session with a cheap read (\`stackit project list --limit 1\`) and never prints tokens.
+  In read-only mode (shown by \`stackit-axi context\`) login and logout are refused; status keeps working.
 examples[3]:
   stackit-axi auth status
   stackit-axi auth login
@@ -57,6 +58,7 @@ async function login(args: readonly string[], stderr: Writer): Promise<string> {
         await runStackitRaw({
             command: "auth login",
             raw: true,
+            verbosity: "info",
             timeoutMs: LOGIN_TIMEOUT_MS,
             onStderr: (chunk) => stderr.write(chunk),
             failure: {
@@ -71,7 +73,7 @@ async function login(args: readonly string[], stderr: Writer): Promise<string> {
     if (privateKeyPath !== undefined) {
         flags["--private-key-path"] = readableFile("--private-key-path", privateKeyPath);
     }
-    await runStackitRaw({ command: "auth activate-service-account", flags, raw: true });
+    await runStackitRaw({ command: "auth activate-service-account", flags, raw: true, verbosity: "error" });
     return out(block({ auth: "logged in (service account)" }), done);
 }
 
@@ -116,7 +118,7 @@ async function status(args: readonly string[]): Promise<string> {
 async function logout(args: readonly string[]): Promise<string> {
     const command = "stackit-axi auth logout";
     expectPositionals(parseArgs(args, [], command), 0, 0, command);
-    await runStackitRaw({ command: "auth logout", raw: true });
+    await runStackitRaw({ command: "auth logout", raw: true, verbosity: "error" });
     return out(block({ auth: "logged out" }), helpBlock(["Run `stackit-axi auth login` to log in again"]));
 }
 

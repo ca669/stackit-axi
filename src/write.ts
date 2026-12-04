@@ -3,7 +3,7 @@ import { bool, flag, type FlagSpec, intFlag, type ParsedArgs } from "./args.js";
 import type { ResolvedContext } from "./context.js";
 import { axiError, usageError } from "./errors.js";
 import { block, helpBlock, type Json, obj, out, shellQuote, str } from "./render.js";
-import { type CallSpec, looksLikeFlag, runStackit, runStackitRaw } from "./stackit.js";
+import { type CallSpec, looksLikeFlag, refuseInReadOnlyMode, runStackit, runStackitRaw } from "./stackit.js";
 
 export const CONFIRM_FLAG: FlagSpec = { name: "--confirm", boolean: true };
 export const WAIT_FLAGS: readonly FlagSpec[] = [{ name: "--no-wait", boolean: true }, { name: "--wait" }];
@@ -120,10 +120,41 @@ export function rerunCommand(
     return [command, ...kept.map(shellQuote)].join(" ");
 }
 
-export function preview(what: Json, rerun: string, extraHelp: readonly string[] = []): string {
+/**
+ * ` --project <id>` / ` --region <r>` for each value the user did not pass as a flag: appended to a
+ * command that already carries the user's flags, it runs against exactly the resolved project and region.
+ */
+export function pinned(context: ResolvedContext, project: string): string {
+    return [
+        ...(context.projectSource === "flag" ? [] : [` --project ${shellQuote(project)}`]),
+        ...(context.regionSource === "flag" ? [] : [` --region ${shellQuote(context.region)}`]),
+    ].join("");
+}
+
+/**
+ * The preview of a write (`command` is the stackit-axi command, refused first in read-only mode):
+ * project and region first, then `what`. The rerun hint pins the project and region that were
+ * previewed unless the user passed them, so `--confirm` cannot hit another one.
+ */
+export function preview(
+    context: ResolvedContext,
+    project: string,
+    command: string,
+    what: Json,
+    rerun: string,
+    extraHelp: readonly string[] = [],
+): string {
+    refuseInReadOnlyMode(command);
     return out(
-        block({ preview: { ...what, result: "NOT executed - add --confirm" } }),
-        helpBlock([`Run \`${rerun} --confirm\` to execute`, ...extraHelp]),
+        block({
+            preview: {
+                project: named(context.projectName ?? "", project),
+                region: context.region,
+                ...what,
+                result: "NOT executed - add --confirm",
+            },
+        }),
+        helpBlock([`Run \`${rerun}${pinned(context, project)} --confirm\` to execute`, ...extraHelp]),
     );
 }
 

@@ -50,9 +50,11 @@ async function bucketCreate(args: string[]): Promise<string> {
     }
     if (!bool(parsed, "--confirm")) {
         return preview(
+            context,
+            project,
+            command,
             {
                 bucket: name,
-                region: context.region,
                 object_lock: lock ? "enabled - cannot be disabled later" : "disabled",
                 effect: "creates the bucket; bucket names are global across StackIT, so a name taken elsewhere fails with a conflict",
             },
@@ -88,14 +90,15 @@ async function bucketDelete(args: string[]): Promise<string> {
     const project = requireProject(context);
     const bucket = await findOne(OBJECT_STORAGE, ref, context, project);
     const name = str(bucket["name"]) || ref;
-    const region = orDash(bucket["region"]);
     const url = orDash(bucket["urlVirtualHostedStyle"]);
     const show = showCommand("object-storage", name, context);
     if (!bool(parsed, "--confirm")) {
         return preview(
+            context,
+            project,
+            command,
             {
                 bucket: name,
-                region,
                 url,
                 effect: "deletes the bucket permanently; StackIT refuses a bucket that still holds objects",
             },

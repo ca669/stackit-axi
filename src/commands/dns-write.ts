@@ -1,16 +1,9 @@
 import { isIPv6 } from "node:net";
 import { bool, expectPositionals, flag, flags, type FlagSpec, intFlag, parseArgs, type ParsedArgs } from "../args.js";
-import {
-    CONTEXT_FLAGS,
-    contextFlags,
-    isUuid,
-    requireProject,
-    resolveContext,
-    type ResolvedContext,
-} from "../context.js";
+import { CONTEXT_FLAGS, contextFlags, requireProject, resolveContext, type ResolvedContext } from "../context.js";
 import { axiError, type AxiError, usageError } from "../errors.js";
 import { ipv6Bytes, ipv6Text } from "../ip.js";
-import { block, helpBlock, num, obj, orDash, out, shellQuote, str } from "../render.js";
+import { arr, block, helpBlock, type Json, num, obj, orDash, out, shellQuote, str } from "../render.js";
 import {
     assertRef,
     fetchList,
@@ -22,6 +15,7 @@ import {
     type WriteHandler,
 } from "../resources.js";
 import { runStackit } from "../stackit.js";
+import { isUuid } from "../validate.js";
 import {
     CONFIRM_FLAG,
     passable,
@@ -304,6 +298,35 @@ async function resolveTarget(
 }
 
 const GONE_STATES: readonly string[] = ["DELETE_SUCCEEDED", "DELETING", "DELETE_PENDING"];
+const EXTERNAL_DNS_OWNERSHIP = /heritage=external-dns/i;
+
+function contents(item: Json): string[] {
+    return arr(item["records"])
+        .map((r) => str(obj(r)["content"]))
+        .filter((v) => v !== "");
+}
+
+/**
+ * Refuses a record set that external-dns owns: its ownership TXT record set sits at the same
+ * name or at `<type>-<name>` (the newer naming); a TXT target can be that record itself.
+ */
+function assertNotExternalDns(sets: readonly Json[], target: Target): void {
+    const names = [target.fqdn, `${target.type.toLowerCase()}-${target.fqdn}`].map((n) => n.toLowerCase());
+    const owner = sets.find(
+        (item) =>
+            names.includes(str(item["name"]).toLowerCase()) &&
+            str(item["type"]).toUpperCase() === "TXT" &&
+            contents(item).some((content) => EXTERNAL_DNS_OWNERSHIP.test(content)),
+    );
+    if (owner === undefined) return;
+    throw axiError(
+        `${target.fqdn} ${target.type} is managed by external-dns (ownership record ${str(owner["name"])} TXT); stackit-axi does not change it`,
+        "MANAGED_RESOURCE",
+        ["Change the Kubernetes object (Ingress, Service or DNSEndpoint) that external-dns syncs"],
+    );
+}
+
+/** The target's record set, after refusing one that external-dns owns. */
 async function findRecordSet(
     target: Target,
     context: ResolvedContext,
@@ -321,21 +344,14 @@ async function findRecordSet(
         },
     });
     // A record set that is deleted or being deleted counts as absent; after DELETE_FAILED it still exists.
-    const item = listItems(value).find(
+    const sets = listItems(value).filter((r) => !GONE_STATES.includes(str(r["state"]).toUpperCase()));
+    assertNotExternalDns(sets, target);
+    const item = sets.find(
         (r) =>
-            str(r["name"]).toLowerCase() === target.fqdn.toLowerCase() &&
-            str(r["type"]).toUpperCase() === target.type &&
-            !GONE_STATES.includes(str(r["state"]).toUpperCase()),
+            str(r["name"]).toLowerCase() === target.fqdn.toLowerCase() && str(r["type"]).toUpperCase() === target.type,
     );
     if (item === undefined) return undefined;
-    return {
-        id: idOf(item),
-        values: (Array.isArray(item["records"]) ? item["records"] : [])
-            .map((r) => str(obj(r)["content"]))
-            .filter((v) => v !== ""),
-        ttl: num(item["ttl"]),
-        comment: str(item["comment"]),
-    };
+    return { id: idOf(item), values: contents(item), ttl: num(item["ttl"]), comment: str(item["comment"]) };
 }
 
 const list = (values: readonly string[]): string => values.join(" | ");
@@ -413,6 +429,9 @@ async function recordCreate(args: string[]): Promise<string> {
     }
     if (!bool(parsed, "--confirm")) {
         return preview(
+            context,
+            project,
+            command,
             {
                 record: label,
                 values: list(values),
@@ -495,6 +514,9 @@ async function recordUpdate(args: string[]): Promise<string> {
     }
     if (!bool(parsed, "--confirm")) {
         return preview(
+            context,
+            project,
+            command,
             {
                 record: label,
                 id: existing.id,
@@ -565,6 +587,9 @@ async function recordDelete(args: string[]): Promise<string> {
     for (const value of remaining) passable("--record", csvValue(value));
     if (!bool(parsed, "--confirm")) {
         return preview(
+            context,
+            project,
+            command,
             {
                 record: label,
                 id: existing.id,
@@ -646,6 +671,7 @@ notes:
   --fields for record list: ${RECORD_FIELDS.join(", ")}
   record create, update and delete preview what they would do until --confirm is given; names are relative (www), @ for the apex, or fully qualified.
   SOA and NS records at the zone apex are managed by StackIT DNS and refused.
+  record sets owned by external-dns (ownership TXT at the same name or <type>-<name>) are never changed; custom --txt-prefix/--txt-suffix setups, encrypted ownership records (--txt-encrypt-enabled) and --txt-wildcard-replacement are not detected.
   TXT: the stackit CLI splits values over 255 bytes into strings; a quoted TXT value over 255 bytes is refused (give it unquoted), and so is one over 4049 bytes.
   No-op and delete by value compare AAAA canonically, and CNAME/ALIAS/DNAME/NS/PTR and MX/SRV targets without case and trailing dot.
 examples[${DNS_EXAMPLES.length}]:

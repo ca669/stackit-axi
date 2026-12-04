@@ -78,6 +78,9 @@ async function volumeCreate(args: string[]): Promise<string> {
     }
     if (!bool(parsed, "--confirm")) {
         return preview(
+            context,
+            project,
+            command,
             {
                 name,
                 size_gb: size,
@@ -142,6 +145,9 @@ async function volumeDelete(args: string[]): Promise<string> {
     }
     if (!bool(parsed, "--confirm")) {
         return preview(
+            context,
+            project,
+            command,
             {
                 volume: orDash(name),
                 id,
@@ -219,6 +225,9 @@ async function volumeAttach(args: string[]): Promise<string> {
     }
     if (!bool(parsed, "--confirm")) {
         return preview(
+            context,
+            project,
+            command,
             {
                 volume: orDash(name),
                 id,
@@ -276,6 +285,9 @@ async function volumeDetach(args: string[]): Promise<string> {
     const target = named(serverName, idOf(server));
     if (!bool(parsed, "--confirm")) {
         return preview(
+            context,
+            project,
+            command,
             {
                 volume: orDash(name),
                 id,

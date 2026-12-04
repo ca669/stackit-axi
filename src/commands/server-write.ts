@@ -1,6 +1,16 @@
 // Server power actions, create and delete; the POWER table follows hetzner-axi (MIT).
-import { accessSync, constants, statSync } from "node:fs";
-import { resolve } from "node:path";
+import {
+    accessSync,
+    constants,
+    mkdtempSync,
+    readFileSync,
+    realpathSync,
+    rmSync,
+    statSync,
+    writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import {
     bool,
     expectPositionals,
@@ -12,18 +22,12 @@ import {
     type ParsedArgs,
     requireFlag,
 } from "../args.js";
-import {
-    CONTEXT_FLAGS,
-    contextFlags,
-    isUuid,
-    requireProject,
-    resolveContext,
-    type ResolvedContext,
-} from "../context.js";
-import { usageError } from "../errors.js";
+import { CONTEXT_FLAGS, contextFlags, requireProject, resolveContext, type ResolvedContext } from "../context.js";
+import { type AxiError, usageError } from "../errors.js";
 import { arr, block, helpBlock, type Json, obj, orDash, out, shellQuote, str } from "../render.js";
 import { fetchList, findOne, formatLabels, idOf, resourceHelp, type WriteHandler } from "../resources.js";
-import { runStackit } from "../stackit.js";
+import { inStackitConfigDir, runStackit } from "../stackit.js";
+import { isUuid } from "../validate.js";
 import {
     assertUnmanaged,
     CONFIRM_FLAG,
@@ -162,6 +166,9 @@ async function serverPower(action: PowerAction, args: string[]): Promise<string>
     }
     if (spec.confirm && !bool(parsed, "--confirm")) {
         return preview(
+            context,
+            project,
+            command,
             { server: name, id, status: state, action, effect: spec.effect?.(hard) ?? "" },
             rerunCommand(command, args, specs, [id]),
         );
@@ -210,21 +217,76 @@ const CREATE_FLAGS: readonly FlagSpec[] = [
     { name: "--user-data-file" },
 ];
 
-/** The absolute path and size of a readable regular file; its content is never read. */
-function userDataFile(path: string): { path: string; bytes: number } {
-    const absolute = resolve(path);
+/** OpenStack limits userData to 65535 bytes of base64, which encodes at most this many bytes. */
+const USER_DATA_MAX_BYTES = 49149;
+/** What cloud-init accepts as the first line; a MIME header (any case) is checked separately. */
+const USER_DATA_STARTS = ["#cloud-config", "#!", "#cloud-boothook", "#include", "#part-handler", "## template: jinja"];
+const USER_DATA_MIME = /^(content-type|mime-version):/i;
+/** PEM (`-----BEGIN RSA PRIVATE KEY-----`, `... PGP PRIVATE KEY BLOCK-----`) and SSH2 (`---- BEGIN SSH2 ENCRYPTED PRIVATE KEY ----`). */
+const PRIVATE_KEY = /BEGIN [A-Z0-9 ]*PRIVATE KEY/;
+const UTF8_BOM = Buffer.from([0xef, 0xbb, 0xbf]);
+
+/** A checked cloud-init file: its real path and size for the preview, and the bytes that were checked. */
+interface UserData {
+    path: string;
+    bytes: number;
+    content: Buffer;
+}
+
+/**
+ * A readable cloud-init file. Its content is checked (format, size, no private key) but never
+ * shown: userData is readable by every project member.
+ */
+function userDataFile(path: string): UserData {
+    const name = `--user-data-file '${path}'`;
     // The stackit CLI strips quotes around an `@path` value, so such a path would name another file.
-    if ([path, absolute].some((p) => /^['"]|['"]$/.test(p))) {
-        throw usageError(`--user-data-file '${path}' may not start or end with a quote`);
-    }
+    const quoted = (p: string): boolean => /^['"]|['"]$/.test(p);
+    const absolute = resolve(path);
+    if ([path, absolute].some(quoted)) throw usageError(`${name} may not start or end with a quote`);
+    const unreadable = usageError(`${name} is not a readable regular file`);
+    let real: string;
+    let size: number;
     try {
-        const stats = statSync(absolute);
+        real = realpathSync.native(absolute);
+        const stats = statSync(real);
         if (!stats.isFile()) throw new Error("not a regular file");
-        accessSync(absolute, constants.R_OK);
-        return { path: absolute, bytes: stats.size };
+        accessSync(real, constants.R_OK);
+        size = stats.size;
     } catch {
-        throw usageError(`--user-data-file '${path}' is not a readable regular file`);
+        throw unreadable;
     }
+    if (quoted(real)) throw usageError(`${name} resolves to '${real}', which may not start or end with a quote`);
+    if (inStackitConfigDir(real)) {
+        throw usageError(`${name} is inside a stackit CLI config directory, which holds its credentials`);
+    }
+    if (size > USER_DATA_MAX_BYTES) throw tooLarge(name);
+    let content: Buffer;
+    try {
+        content = readFileSync(real);
+    } catch {
+        throw unreadable;
+    }
+    // The file may have grown since it was checked.
+    if (content.length > USER_DATA_MAX_BYTES) throw tooLarge(name);
+    if (content.includes(0)) throw usageError(`${name} is binary (it contains a NUL byte)`);
+    // cloud-init does not strip a BOM: the file would be ignored on boot.
+    if (content.subarray(0, UTF8_BOM.length).equals(UTF8_BOM)) {
+        throw usageError(`${name} starts with a UTF-8 byte order mark, which cloud-init does not accept`);
+    }
+    const text = content.toString("utf-8");
+    if (!USER_DATA_STARTS.some((start) => text.startsWith(start)) && !USER_DATA_MIME.test(text)) {
+        throw usageError(
+            `${name} must start with ${USER_DATA_STARTS.join(", ")}, Content-Type: or MIME-Version: (cloud-init user data)`,
+        );
+    }
+    if (PRIVATE_KEY.test(text)) {
+        throw usageError(`${name} contains a private key; userData is readable by every project member`);
+    }
+    return { path: real, bytes: content.length, content };
+}
+
+function tooLarge(name: string): AxiError {
+    return usageError(`${name} exceeds ${USER_DATA_MAX_BYTES} bytes (65535 bytes base64)`);
 }
 
 /** Where the server boots from, as the flags give it. */
@@ -242,7 +304,7 @@ interface CreateRequest {
     keypair: string | undefined;
     zone: string | undefined;
     labels: Record<string, string>;
-    userData: { path: string; bytes: number } | undefined;
+    userData: UserData | undefined;
     seconds: number;
 }
 
@@ -349,6 +411,25 @@ function createPreview(request: CreateRequest, boot: Boot, network: Json, groups
     };
 }
 
+/**
+ * Runs `run` with the checked user data in a fresh private temp file that is removed afterwards:
+ * the stackit CLI reads the file later, so it must get exactly the checked bytes, never a swapped file.
+ */
+async function withUserDataFile<T>(
+    content: Buffer | undefined,
+    run: (path: string | undefined) => Promise<T>,
+): Promise<T> {
+    if (content === undefined) return run(undefined);
+    const dir = mkdtempSync(join(tmpdir(), "stackit-axi-"));
+    try {
+        const path = join(dir, "user-data");
+        writeFileSync(path, content, { flag: "wx", mode: 0o600 });
+        return await run(path);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+}
+
 async function executeCreate(
     request: CreateRequest,
     boot: Boot,
@@ -363,36 +444,38 @@ async function executeCreate(
     const groupIds = groups.map(idOf).join(",");
     const performanceClass = "image" in source ? source.performanceClass : undefined;
     const deleteWithServer = "image" in source && source.deleteWithServer;
-    const created = await runWrite({
-        command: "server create",
-        flags: {
-            "--name": name,
-            "--machine-type": request.machineType,
-            "--boot-volume-source-type": boot.type,
-            "--boot-volume-source-id": boot.id,
-            ...("image" in source ? { "--boot-volume-size": String(source.size) } : {}),
-            ...(performanceClass === undefined ? {} : { "--boot-volume-performance-class": performanceClass }),
-            "--network-id": idOf(network),
-            ...(groupIds === "" ? {} : { "--security-groups": groupIds }),
-            ...(request.keypair === undefined ? {} : { "--keypair-name": request.keypair }),
-            ...(request.zone === undefined ? {} : { "--availability-zone": request.zone }),
-            ...(labelValue === undefined ? {} : { "--labels": labelValue }),
-            ...(userData === undefined ? {} : { "--user-data": `@${userData.path}` }),
-        },
-        switches: [
-            "--assume-yes",
-            ...(deleteWithServer ? ["--boot-volume-delete-on-termination"] : []),
-            ...waitSwitches(seconds),
-        ],
-        project,
-        region: context.region,
-        ...timeoutOption(seconds),
-        failure: {
-            service: SERVER.service,
-            badRequestHelp: [`Run \`${command} --help\``],
-            timeoutHelp: waitTimeoutHelp(showCommand("server", name, context)),
-        },
-    });
+    const created = await withUserDataFile(userData?.content, (userDataPath) =>
+        runWrite({
+            command: "server create",
+            flags: {
+                "--name": name,
+                "--machine-type": request.machineType,
+                "--boot-volume-source-type": boot.type,
+                "--boot-volume-source-id": boot.id,
+                ...("image" in source ? { "--boot-volume-size": String(source.size) } : {}),
+                ...(performanceClass === undefined ? {} : { "--boot-volume-performance-class": performanceClass }),
+                "--network-id": idOf(network),
+                ...(groupIds === "" ? {} : { "--security-groups": groupIds }),
+                ...(request.keypair === undefined ? {} : { "--keypair-name": request.keypair }),
+                ...(request.zone === undefined ? {} : { "--availability-zone": request.zone }),
+                ...(labelValue === undefined ? {} : { "--labels": labelValue }),
+                ...(userDataPath === undefined ? {} : { "--user-data": `@${userDataPath}` }),
+            },
+            switches: [
+                "--assume-yes",
+                ...(deleteWithServer ? ["--boot-volume-delete-on-termination"] : []),
+                ...waitSwitches(seconds),
+            ],
+            project,
+            region: context.region,
+            ...timeoutOption(seconds),
+            failure: {
+                service: SERVER.service,
+                badRequestHelp: [`Run \`${command} --help\``],
+                timeoutHelp: waitTimeoutHelp(showCommand("server", name, context)),
+            },
+        }),
+    );
     const id = str(obj(created)["id"]);
     const result = waitText("create", seconds);
     if (id === "") return out(block({ server: name, result }), helpBlock([showHint("server", name, context)]));
@@ -434,9 +517,14 @@ async function serverCreate(args: string[]): Promise<string> {
         });
     }
     if (!bool(parsed, "--confirm")) {
-        return preview(createPreview(request, boot, network, groups), rerunCommand(command, args, specs), [
-            "Billing starts when the server is created",
-        ]);
+        return preview(
+            context,
+            project,
+            command,
+            createPreview(request, boot, network, groups),
+            rerunCommand(command, args, specs),
+            ["Billing starts when the server is created"],
+        );
     }
     return executeCreate(request, boot, network, groups, context, project, command);
 }
@@ -473,6 +561,9 @@ async function serverDelete(args: string[]): Promise<string> {
             ),
         ];
         return preview(
+            context,
+            project,
+            command,
             {
                 server: name,
                 id,

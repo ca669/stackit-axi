@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { sep } from "node:path";
 import { expectPositionals, flag, parseArgs } from "../args.js";
-import { clearContext, contextPath, readContext, type StoredContext, writeContext } from "../config.js";
+import { clearContext, contextPath, readContext, readOnlySource, type StoredContext, writeContext } from "../config.js";
 import {
     CONTEXT_FLAGS,
     contextFlags,
@@ -70,14 +70,18 @@ async function show(args: readonly string[]): Promise<string> {
     expectPositionals(parsed, 0, 0, command);
     const context = await resolveContext(contextFlags(parsed));
     const path = contextPath();
-    const file = { context_file: existsSync(path) ? tilde(path) : `${tilde(path)} (not created)` };
+    const readOnly = readOnlySource();
+    const settings = {
+        context_file: existsSync(path) ? tilde(path) : `${tilde(path)} (not created)`,
+        read_only: readOnly === undefined ? "off" : `on (${tilde(readOnly)})`,
+    };
     const missing = context.projectId === undefined ? missingProjectError(context) : undefined;
     if (missing !== undefined && missing.code !== "NO_PROJECT") {
         const { state, help } = stackitState(missing, "");
-        return out(block({ stackit: state, ...file }), helpBlock(help));
+        return out(block({ stackit: state, ...settings }), helpBlock(help));
     }
     return out(
-        block({ ...contextBlock(context), ...file }),
+        block({ ...contextBlock(context), ...settings }),
         helpBlock(context.projectId ? ["Run `stackit-axi` for the overview"] : NO_PROJECT_HELP),
     );
 }

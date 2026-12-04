@@ -1,4 +1,4 @@
-import { missingProjectError, resolveContext } from "../context.js";
+import { missingProjectError, resolveContext, type ResolvedContext } from "../context.js";
 import { AxiError } from "../errors.js";
 import { block, helpBlock, type Json, out } from "../render.js";
 import { fetchList, overviewValue, type ResourceDef } from "../resources.js";
@@ -70,7 +70,14 @@ async function pooled<T>(tasks: readonly (() => Promise<T>)[], limit: number): P
 }
 
 export async function homeCommand(): Promise<string> {
-    const context = await resolveContext({}, HOME_TIMEOUT_MS);
+    let context: ResolvedContext;
+    try {
+        context = await resolveContext({}, HOME_TIMEOUT_MS);
+    } catch (error) {
+        // The overview exits 0 in every state: a corrupt or unreadable context file is shown, not thrown.
+        if (!(error instanceof AxiError) || error.code !== "CONFIG_ERROR") throw error;
+        return out(block({ context: `unavailable (${error.code}: ${error.message})` }), helpBlock(error.suggestions));
+    }
     const header = block(contextBlock(context));
     const projectId = context.projectId;
     if (projectId === undefined) {

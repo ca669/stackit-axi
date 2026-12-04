@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { fail, fakeStackit, fixture, ok, resourceCalls, run, TAIL, useSandbox, writeCalls } from "./helpers.js";
+import {
+    fail,
+    fakeStackit,
+    fixture,
+    ok,
+    PROJECT,
+    resourceCalls,
+    run,
+    TAIL,
+    useSandbox,
+    writeCalls,
+} from "./helpers.js";
 
 useSandbox();
 
@@ -14,13 +25,14 @@ describe("object-storage create", () => {
         expect(stdout).toBe(
             [
                 "preview:",
-                "  bucket: new-bucket",
+                `  project: Analytics (${PROJECT})`,
                 "  region: eu01",
+                "  bucket: new-bucket",
                 "  object_lock: disabled",
                 '  effect: "creates the bucket; bucket names are global across StackIT, so a name taken elsewhere fails with a conflict"',
                 "  result: NOT executed - add --confirm",
                 "help[1]:",
-                "  - Run `stackit-axi object-storage create new-bucket --confirm` to execute",
+                `  - Run \`stackit-axi object-storage create new-bucket --project ${PROJECT} --region eu01 --confirm\` to execute`,
                 "",
             ].join("\n"),
         );
@@ -30,7 +42,7 @@ describe("object-storage create", () => {
         fakeStackit(LIST);
         const { stdout } = await run(["object-storage", "create", "new-bucket", "--object-lock"]);
         expect(stdout).toContain("object_lock: enabled - cannot be disabled later");
-        expect(stdout).toContain("create new-bucket --object-lock --confirm");
+        expect(stdout).toContain(`create new-bucket --object-lock --project ${PROJECT} --region eu01 --confirm`);
     });
 
     it("--confirm runs the exact argv and waits", async () => {
@@ -152,7 +164,9 @@ describe("object-storage delete", () => {
             "effect: deletes the bucket permanently; StackIT refuses a bucket that still holds objects",
         );
         expect(stdout).toContain("result: NOT executed - add --confirm");
-        expect(stdout).toContain("Run `stackit-axi object-storage delete assets --confirm` to execute");
+        expect(stdout).toContain(
+            `Run \`stackit-axi object-storage delete assets --project ${PROJECT} --region eu01 --confirm\` to execute`,
+        );
     });
 
     it("--confirm runs the exact argv", async () => {

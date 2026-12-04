@@ -6,6 +6,7 @@ import {
     fixture,
     ok,
     OTHER_PROJECT,
+    PROJECT,
     resourceCalls,
     run,
     serverWith,
@@ -32,6 +33,8 @@ describe("server stop", () => {
         expect(stdout).toBe(
             [
                 "preview:",
+                `  project: Analytics (${PROJECT})`,
+                "  region: eu01",
                 "  server: web-1",
                 `  id: ${WEB_1}`,
                 "  status: ACTIVE (power RUNNING)",
@@ -39,7 +42,7 @@ describe("server stop", () => {
                 '  effect: "stops the server; volumes, IPs and the machine stay allocated (deallocate releases the machine)"',
                 "  result: NOT executed - add --confirm",
                 "help[1]:",
-                `  - Run \`stackit-axi server stop ${WEB_1} --confirm\` to execute`,
+                `  - Run \`stackit-axi server stop ${WEB_1} --project ${PROJECT} --region eu01 --confirm\` to execute`,
                 "",
             ].join("\n"),
         );
@@ -49,7 +52,7 @@ describe("server stop", () => {
         fakeStackit({ "server describe": RUNNING });
         const { stdout } = await run(["server", "stop", WEB_1, "--project", OTHER_PROJECT, "--wait", "30"]);
         expect(stdout).toContain(
-            `Run \`stackit-axi server stop ${WEB_1} --project ${OTHER_PROJECT} --wait 30 --confirm\` to execute`,
+            `Run \`stackit-axi server stop ${WEB_1} --project ${OTHER_PROJECT} --wait 30 --region eu01 --confirm\` to execute`,
         );
     });
 
@@ -327,7 +330,9 @@ describe("server reboot", () => {
         const calls = fakeStackit({ "server describe": RUNNING });
         const { stdout } = await run(["server", "reboot", WEB_1]);
         expect(stdout).toContain('  effect: "soft reboot: the OS restarts"');
-        expect(stdout).toContain(`Run \`stackit-axi server reboot ${WEB_1} --confirm\` to execute`);
+        expect(stdout).toContain(
+            `Run \`stackit-axi server reboot ${WEB_1} --project ${PROJECT} --region eu01 --confirm\` to execute`,
+        );
         expect(writeCalls(calls)).toEqual([]);
     });
 
@@ -335,7 +340,9 @@ describe("server reboot", () => {
         fakeStackit({ "server list": ok(fixture("servers")), "server describe": RUNNING });
         const { stdout } = await run(["server", "reboot", "web-1", "--hard"]);
         expect(stdout).toContain("  effect: hard reboot like pressing reset - unsaved data may be lost");
-        expect(stdout).toContain(`Run \`stackit-axi server reboot ${WEB_1} --hard --confirm\` to execute`);
+        expect(stdout).toContain(
+            `Run \`stackit-axi server reboot ${WEB_1} --hard --project ${PROJECT} --region eu01 --confirm\` to execute`,
+        );
     });
 
     it("--confirm --hard runs the exact argv without waiting flags", async () => {

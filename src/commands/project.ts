@@ -1,5 +1,5 @@
 import { bool, expectPositionals, parseArgs } from "../args.js";
-import { contextFlags, isUuid, missingProjectError, resolveContext } from "../context.js";
+import { contextFlags, missingProjectError, resolveContext } from "../context.js";
 import { axiError, usageError } from "../errors.js";
 import {
     block,
@@ -30,6 +30,7 @@ import {
     unwrap,
 } from "../resources.js";
 import { runStackit } from "../stackit.js";
+import { isUuid } from "../validate.js";
 
 const projectId = (p: Json): string => str(p["projectId"]);
 

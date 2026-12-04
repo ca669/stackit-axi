@@ -1,7 +1,9 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { EMPTY_CONFIG, fail, fakeStackit, fixture, ok, PROJECT, resourceCalls, run, useSandbox } from "./helpers.js";
 
-useSandbox();
+const sandbox = useSandbox();
 
 const AUTH_EXPIRED = fail("Your session has expired, press Enter to login again...Error: you are not authenticated.");
 
@@ -235,5 +237,45 @@ describe("home view edge cases", () => {
         expect(exitCode).toBe(0);
         expect(stdout).toContain("  servers: not enabled");
         expect(stdout).toContain("  secrets_manager: 0");
+    });
+});
+
+describe("home with a broken context file", () => {
+    it.each([
+        ["{not json", "it is not valid JSON"],
+        ['{"projectId": "nope"}', "projectId is not a project ID (UUID)"],
+    ])("shows the CONFIG_ERROR as the context state and exits 0 (%s)", async (content, reason) => {
+        const dir = join(sandbox.dir(), "config");
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, "context.json"), content);
+        const calls = fakeStackit({});
+        const { stdout, exitCode } = await run([]);
+        expect(exitCode).toBe(0);
+        expect(stdout).toContain(
+            `context: "unavailable (CONFIG_ERROR: context file ${join(dir, "context.json")} is corrupt: ${reason})"`,
+        );
+        expect(stdout).toContain(
+            "Run `stackit-axi context clear` to remove it, then `stackit-axi context set --project <project-id>`",
+        );
+        expect(stdout).not.toContain("overview");
+        expect(calls).toEqual([]);
+    });
+});
+
+describe("home with an unreadable context file", () => {
+    it("shows the CONFIG_ERROR with the permissions help and exits 0", async () => {
+        const dir = join(sandbox.dir(), "config");
+        mkdirSync(join(dir, "context.json"), { recursive: true });
+        const calls = fakeStackit({});
+        const { stdout, exitCode } = await run([]);
+        expect(exitCode).toBe(0);
+        expect(stdout).toContain(
+            `context: "unavailable (CONFIG_ERROR: cannot read ${join(dir, "context.json")}: it is a directory)"`,
+        );
+        expect(stdout).toContain(
+            `Check the permissions of ${dir}, or set STACKIT_AXI_CONFIG_DIR to a writable directory`,
+        );
+        expect(stdout).not.toContain("context clear");
+        expect(calls).toEqual([]);
     });
 });

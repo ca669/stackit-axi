@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
     DONE,
+    EMPTY_CONFIG,
     fail,
     fakeStackit,
     fixture,
     fixtureItem,
     ok,
+    OTHER_PROJECT,
+    PROJECT,
     resourceCalls,
     run,
     serverWith,
@@ -35,13 +38,14 @@ describe("public-ip create", () => {
         expect(stdout).toBe(
             [
                 "preview:",
-                "  public_ip: new",
+                `  project: Analytics (${PROJECT})`,
                 "  region: eu01",
+                "  public_ip: new",
                 "  labels: role=web",
                 "  effect: allocates a new public IPv4 address; it is billed while it exists",
                 "  result: NOT executed - add --confirm",
                 "help[1]:",
-                "  - Run `stackit-axi public-ip create --label role=web --confirm` to execute",
+                `  - Run \`stackit-axi public-ip create --label role=web --project ${PROJECT} --region eu01 --confirm\` to execute`,
                 "",
             ].join("\n"),
         );
@@ -65,6 +69,16 @@ describe("public-ip create", () => {
                 "",
             ].join("\n"),
         );
+    });
+
+    it("a timeout says not to retry blindly and to check the list first", async () => {
+        fakeStackit({ "public-ip create": { stdout: "", stderr: "", exitCode: null, timedOut: true } });
+        const { stdout, exitCode } = await run(["public-ip", "create", "--region", "eu01", "--confirm"]);
+        expect(exitCode).toBe(1);
+        expect(stdout).toContain("code: TIMEOUT");
+        expect(stdout).toContain("Do not retry blindly: StackIT may have allocated the address");
+        expect(stdout).toContain("Run `stackit-axi public-ip list --region eu01` and check before creating another");
+        expect(stdout).not.toContain("Retry the command");
     });
 
     it("without labels passes only --assume-yes", async () => {
@@ -120,12 +134,14 @@ describe("public-ip delete", () => {
         expect(stdout).toBe(
             [
                 "preview:",
+                `  project: Analytics (${PROJECT})`,
+                "  region: eu01",
                 "  public_ip: 193.148.160.20",
                 `  id: ${IP_FREE}`,
                 "  effect: releases the address permanently; it cannot be got back",
                 "  result: NOT executed - add --confirm",
                 "help[1]:",
-                `  - Run \`stackit-axi public-ip delete ${IP_FREE} --confirm\` to execute`,
+                `  - Run \`stackit-axi public-ip delete ${IP_FREE} --project ${PROJECT} --region eu01 --confirm\` to execute`,
                 "",
             ].join("\n"),
         );
@@ -212,6 +228,8 @@ describe("public-ip associate", () => {
         expect(stdout).toBe(
             [
                 "preview:",
+                `  project: Analytics (${PROJECT})`,
+                "  region: eu01",
                 "  public_ip: 193.148.160.20",
                 `  id: ${IP_FREE}`,
                 `  server: web-1 (${WEB_1})`,
@@ -219,7 +237,7 @@ describe("public-ip associate", () => {
                 "  effect: makes the server reachable at 193.148.160.20; its security groups decide which ports are open",
                 "  result: NOT executed - add --confirm",
                 "help[2]:",
-                `  - Run \`stackit-axi public-ip associate ${IP_FREE} --server ${WEB_1} --confirm\` to execute`,
+                `  - Run \`stackit-axi public-ip associate ${IP_FREE} --server ${WEB_1} --project ${PROJECT} --region eu01 --confirm\` to execute`,
                 "  - The server already has a public IP; check that this is intended",
                 "",
             ].join("\n"),
@@ -238,7 +256,7 @@ describe("public-ip associate", () => {
         expect(stdout).toContain(
             [
                 "help[1]:",
-                `  - Run \`stackit-axi public-ip associate ${IP_FREE} --server=${WEB_1} --confirm\` to execute`,
+                `  - Run \`stackit-axi public-ip associate ${IP_FREE} --server=${WEB_1} --project ${PROJECT} --region eu01 --confirm\` to execute`,
                 "",
             ].join("\n"),
         );
@@ -373,13 +391,15 @@ describe("public-ip disassociate", () => {
         expect(stdout).toBe(
             [
                 "preview:",
+                `  project: Analytics (${PROJECT})`,
+                "  region: eu01",
                 "  public_ip: 193.148.160.10",
                 `  id: ${IP_USED}`,
                 `  attached_to: "server api-1 (aaaaaaaa-0000-4000-8000-000000000003), nic ${NIC_WEB_1}"`,
                 "  effect: the address is removed from the interface; connections to 193.148.160.10 drop",
                 "  result: NOT executed - add --confirm",
                 "help[1]:",
-                `  - Run \`stackit-axi public-ip disassociate ${IP_USED} --confirm\` to execute`,
+                `  - Run \`stackit-axi public-ip disassociate ${IP_USED} --project ${PROJECT} --region eu01 --confirm\` to execute`,
                 "",
             ].join("\n"),
         );
@@ -481,5 +501,44 @@ describe("public-ip subcommands", () => {
         const { stdout, exitCode } = await run(["public-ip", "move"]);
         expect(exitCode).toBe(2);
         expect(stdout).toContain("subcommands: list, show <id>, create, delete, associate, disassociate");
+    });
+});
+
+describe("previews pin the previewed project and region", () => {
+    it("appends nothing when both came as flags", async () => {
+        const calls = fakeStackit({});
+        const { stdout } = await run(["public-ip", "create", "--project", PROJECT, "--region", "eu01"]);
+        // Both values are given: the stackit CLI config (with the project name) is not read.
+        expect(calls).toEqual([]);
+        expect(stdout).toContain(`  project: ${PROJECT}\n`);
+        expect(stdout).toContain(
+            `Run \`stackit-axi public-ip create --project ${PROJECT} --region eu01 --confirm\` to execute`,
+        );
+    });
+
+    it("pins the project and region from the context file, and shows the bare ID without a known name", async () => {
+        fakeStackit({ "config list": EMPTY_CONFIG });
+        await run(["context", "set", "--project", OTHER_PROJECT, "--region", "eu02"]);
+        const { stdout } = await run(["public-ip", "create"]);
+        expect(stdout).toContain(
+            ["preview:", `  project: ${OTHER_PROJECT}`, "  region: eu02", "  public_ip: new"].join("\n"),
+        );
+        expect(stdout).toContain(
+            `Run \`stackit-axi public-ip create --project ${OTHER_PROJECT} --region eu02 --confirm\` to execute`,
+        );
+    });
+
+    it("pins only what did not come as a flag", async () => {
+        fakeStackit({});
+        const flagProject = await run(["public-ip", "create", "--project", OTHER_PROJECT]);
+        expect(flagProject.stdout).toContain(`  project: ${OTHER_PROJECT}`);
+        expect(flagProject.stdout).toContain(
+            `Run \`stackit-axi public-ip create --project ${OTHER_PROJECT} --region eu01 --confirm\` to execute`,
+        );
+        const flagRegion = await run(["public-ip", "create", "--region", "eu02"]);
+        expect(flagRegion.stdout).toContain("  region: eu02");
+        expect(flagRegion.stdout).toContain(
+            `Run \`stackit-axi public-ip create --region eu02 --project ${PROJECT} --confirm\` to execute`,
+        );
     });
 });

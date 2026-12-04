@@ -1,5 +1,5 @@
 import { expectPositionals, parseArgs } from "../args.js";
-import { contextFlags, isUuid, requireProject, resolveContext } from "../context.js";
+import { contextFlags, requireProject, resolveContext } from "../context.js";
 import { usageError } from "../errors.js";
 import { type Json, num, obj, orDash, shellQuote, str } from "../render.js";
 import {
@@ -20,6 +20,7 @@ import {
     sortItems,
 } from "../resources.js";
 import { runStackit } from "../stackit.js";
+import { isUuid } from "../validate.js";
 
 /** DNS names compare without the trailing dot and case-insensitively. */
 export const dnsKey = (name: string): string => name.replace(/\.$/, "").toLowerCase();

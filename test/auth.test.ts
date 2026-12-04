@@ -22,7 +22,7 @@ describe("auth login", () => {
         );
         expect(stderr).toContain("https://accounts.stackit.cloud/oauth?x=1");
         expect(calls).toHaveLength(1);
-        expect(calls[0]?.args).toEqual(["auth", "login"]);
+        expect(calls[0]?.args).toEqual(["auth", "login", "--verbosity", "info"]);
         expect(calls[0]?.options.timeoutMs).toBe(300_000);
     });
 
@@ -66,6 +66,8 @@ describe("auth login", () => {
             key,
             "--private-key-path",
             pem,
+            "--verbosity",
+            "error",
         ]);
     });
 
@@ -155,7 +157,7 @@ describe("auth logout", () => {
         const { stdout, exitCode } = await run(["auth", "logout"]);
         expect(exitCode).toBe(0);
         expect(stdout).toContain("auth: logged out");
-        expect(calls[0]?.args).toEqual(["auth", "logout"]);
+        expect(calls[0]?.args).toEqual(["auth", "logout", "--verbosity", "error"]);
     });
 
     it("unknown auth subcommands are usage errors and never reach stackit", async () => {

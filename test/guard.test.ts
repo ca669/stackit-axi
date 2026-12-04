@@ -1,9 +1,11 @@
+import { join, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 import { AxiError } from "../src/errors.js";
 import {
     ALLOWED_COMMANDS,
     assertAllowed,
     buildArgv,
+    isInsideDir,
     runStackit,
     runStackitRaw,
     WRITE_COMMANDS,
@@ -296,5 +298,66 @@ describe("allowlist guard", () => {
             delete process.env["STACKIT_AXI_CLI"];
         }
         expect(calls[0]?.bin).toBe("/custom/stackit");
+    });
+
+    it.each(["stackit", "./bin/stackit", "/tmp/evil", "/usr/bin/sh", "/opt/stackit/stackit-old"])(
+        "refuses STACKIT_AXI_CLI=%s with CONFIG_ERROR before spawning",
+        async (value) => {
+            const calls = fakeStackit({ "server list": { stdout: "", stderr: "", exitCode: 0 } });
+            process.env["STACKIT_AXI_CLI"] = value;
+            let error: AxiError;
+            try {
+                error = await refused(runStackit({ command: "server list" }));
+            } finally {
+                delete process.env["STACKIT_AXI_CLI"];
+            }
+            expect(error.code).toBe("CONFIG_ERROR");
+            expect(error.message).toBe(
+                `STACKIT_AXI_CLI '${value}' is not an absolute path to a binary named stackit or stackit.exe`,
+            );
+            expect(error.suggestions).toEqual([
+                "Set STACKIT_AXI_CLI to the absolute path of the stackit binary, or unset it to use `stackit` from PATH",
+            ]);
+            expect(calls).toEqual([]);
+        },
+    );
+
+    it("accepts an absolute stackit.exe", async () => {
+        const calls = fakeStackit({ "server list": { stdout: "", stderr: "", exitCode: 0 } });
+        process.env["STACKIT_AXI_CLI"] = "/opt/stackit/stackit.exe";
+        try {
+            await runStackit({ command: "server list" });
+        } finally {
+            delete process.env["STACKIT_AXI_CLI"];
+        }
+        expect(calls[0]?.bin).toBe("/opt/stackit/stackit.exe");
+    });
+
+    it("pins --verbosity on a raw call when given, and passes no -o json, project or region", () => {
+        expect(
+            buildArgv({ command: "auth logout", raw: true, verbosity: "error", project: "p", region: "eu01" }),
+        ).toEqual(["auth", "logout", "--verbosity", "error"]);
+        expect(buildArgv({ command: "auth login", raw: true })).toEqual(["auth", "login"]);
+    });
+});
+
+describe("isInsideDir", () => {
+    const dir = join("/Users", "Owner", ".config", "stackit");
+    const inside = join(dir, "cli-auth-storage.txt");
+    const upper = join("/Users", "OWNER", ".config", "STACKIT", "cli-auth-storage.txt");
+
+    it.each(["linux", "darwin", "win32"] as const)("finds a path inside the dir on %s", (platform) => {
+        expect(isInsideDir(dir, inside, platform)).toBe(true);
+    });
+
+    it("compares without case on darwin and win32, with case on linux", () => {
+        expect(isInsideDir(dir, upper, "darwin")).toBe(true);
+        expect(isInsideDir(dir, upper, "win32")).toBe(true);
+        expect(isInsideDir(dir, upper, "linux")).toBe(false);
+    });
+
+    it("needs a path separator after the dir, and the dir itself is not inside", () => {
+        expect(isInsideDir(dir, `${dir}-backup${sep}file`, "darwin")).toBe(false);
+        expect(isInsideDir(dir, dir, "darwin")).toBe(false);
     });
 });

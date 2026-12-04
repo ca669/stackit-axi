@@ -38,6 +38,8 @@ describe("volume create", () => {
         expect(stdout).toBe(
             [
                 "preview:",
+                `  project: Analytics (${PROJECT})`,
+                "  region: eu01",
                 "  name: scratch",
                 "  size_gb: 50",
                 "  availability_zone: eu01-1",
@@ -45,7 +47,7 @@ describe("volume create", () => {
                 "  labels: env=dev",
                 "  result: NOT executed - add --confirm",
                 "help[2]:",
-                `  - Run \`stackit-axi ${CREATE.join(" ")} --label env=dev --confirm\` to execute`,
+                `  - Run \`stackit-axi ${CREATE.join(" ")} --label env=dev --project ${PROJECT} --region eu01 --confirm\` to execute`,
                 "  - Billing starts when the volume is created",
                 "",
             ].join("\n"),
@@ -284,6 +286,8 @@ describe("volume delete", () => {
         expect(stdout).toBe(
             [
                 "preview:",
+                `  project: Analytics (${PROJECT})`,
+                "  region: eu01",
                 "  volume: archive",
                 `  id: ${VOL_ARCHIVE}`,
                 "  size_gb: 500",
@@ -291,7 +295,7 @@ describe("volume delete", () => {
                 "  effect: deletes the volume and its data permanently",
                 "  result: NOT executed - add --confirm",
                 "help[1]:",
-                `  - Run \`stackit-axi volume delete ${VOL_ARCHIVE} --confirm\` to execute`,
+                `  - Run \`stackit-axi volume delete ${VOL_ARCHIVE} --project ${PROJECT} --region eu01 --confirm\` to execute`,
                 "",
             ].join("\n"),
         );
@@ -330,7 +334,7 @@ describe("volume delete", () => {
         fakeStackit({ "volume describe": ARCHIVE });
         const { stdout } = await run(["volume", "delete", VOL_ARCHIVE, "--project", OTHER_PROJECT, "--wait", "30"]);
         expect(stdout).toContain(
-            `Run \`stackit-axi volume delete ${VOL_ARCHIVE} --project ${OTHER_PROJECT} --wait 30 --confirm\` to execute`,
+            `Run \`stackit-axi volume delete ${VOL_ARCHIVE} --project ${OTHER_PROJECT} --wait 30 --region eu01 --confirm\` to execute`,
         );
     });
 
@@ -400,6 +404,8 @@ describe("volume attach", () => {
         expect(stdout).toBe(
             [
                 "preview:",
+                `  project: Analytics (${PROJECT})`,
+                "  region: eu01",
                 "  volume: archive",
                 `  id: ${VOL_ARCHIVE}`,
                 `  server: web-1 (${WEB_1})`,
@@ -407,7 +413,7 @@ describe("volume attach", () => {
                 "  effect: attaches the volume as an additional disk; the OS sees a new block device",
                 "  result: NOT executed - add --confirm",
                 "help[1]:",
-                `  - Run \`stackit-axi volume attach ${VOL_ARCHIVE} --server ${WEB_1} --confirm\` to execute`,
+                `  - Run \`stackit-axi volume attach ${VOL_ARCHIVE} --server ${WEB_1} --project ${PROJECT} --region eu01 --confirm\` to execute`,
                 "",
             ].join("\n"),
         );
@@ -568,13 +574,15 @@ describe("volume detach", () => {
         expect(stdout).toBe(
             [
                 "preview:",
+                `  project: Analytics (${PROJECT})`,
+                "  region: eu01",
                 "  volume: data",
                 `  id: ${VOL_DATA}`,
                 `  server: web-1 (${WEB_1})`,
                 "  effect: detaches the volume; unmount it in the OS first or data may be lost",
                 "  result: NOT executed - add --confirm",
                 "help[1]:",
-                `  - Run \`stackit-axi volume detach ${VOL_DATA} --confirm\` to execute`,
+                `  - Run \`stackit-axi volume detach ${VOL_DATA} --project ${PROJECT} --region eu01 --confirm\` to execute`,
                 "",
             ].join("\n"),
         );

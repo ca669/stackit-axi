@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach } from "vitest";
 import { main } from "../src/cli.js";
+import { setOwnerSettingsPathForTests } from "../src/config.js";
 import { resetContextCacheForTests } from "../src/context.js";
 import {
     ALLOWED_COMMANDS,
@@ -127,18 +128,23 @@ export async function run(argv: string[]): Promise<RunResult> {
     return { stdout, stderr, exitCode: typeof code === "number" ? code : Number(code ?? 0) };
 }
 
-/** Isolated config dir, fresh context cache and executor for every test. */
+/**
+ * Isolated config dir, owner settings file (`<dir>/owner/config.json`, never the real home),
+ * fresh context cache and executor for every test.
+ */
 export function useSandbox(): { dir: () => string } {
     let dir = "";
     const previous = process.env["STACKIT_AXI_CONFIG_DIR"];
     beforeEach(() => {
         dir = mkdtempSync(join(tmpdir(), "stackit-axi-test-"));
         process.env["STACKIT_AXI_CONFIG_DIR"] = join(dir, "config");
+        setOwnerSettingsPathForTests(join(dir, "owner", "config.json"));
         resetContextCacheForTests();
         process.exitCode = undefined;
     });
     afterEach(() => {
         setExecutorForTests(undefined);
+        setOwnerSettingsPathForTests(undefined);
         resetContextCacheForTests();
         process.exitCode = undefined;
         if (previous === undefined) delete process.env["STACKIT_AXI_CONFIG_DIR"];

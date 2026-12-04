@@ -47,9 +47,11 @@ async function publicIpCreate(args: string[]): Promise<string> {
     const project = requireProject(context);
     if (!bool(parsed, "--confirm")) {
         return preview(
+            context,
+            project,
+            command,
             {
                 public_ip: "new",
-                region: context.region,
                 ...(labelsValue === undefined ? {} : { labels: formatLabels(labels) }),
                 effect: "allocates a new public IPv4 address; it is billed while it exists",
             },
@@ -65,6 +67,10 @@ async function publicIpCreate(args: string[]): Promise<string> {
             region: context.region,
             failure: {
                 service: PUBLIC_IP.service,
+                timeoutHelp: [
+                    "Do not retry blindly: StackIT may have allocated the address",
+                    `Run \`stackit-axi public-ip list${context.carry}\` and check before creating another`,
+                ],
                 conflictHelp: [`Run \`stackit-axi public-ip list${context.carry}\` to see the current state`],
             },
         }),
@@ -97,6 +103,9 @@ async function publicIpDelete(args: string[]): Promise<string> {
     }
     if (!bool(parsed, "--confirm")) {
         return preview(
+            context,
+            project,
+            command,
             {
                 public_ip: orDash(ip),
                 id,
@@ -168,6 +177,9 @@ async function publicIpAssociate(args: string[]): Promise<string> {
     if (!bool(parsed, "--confirm")) {
         const current = publicIpsOf(server);
         return preview(
+            context,
+            project,
+            command,
             {
                 public_ip: orDash(ip),
                 id,
@@ -225,6 +237,9 @@ async function publicIpDisassociate(args: string[]): Promise<string> {
             : `server ${named(str(owner["name"]), idOf(owner))}, nic ${nic}`;
     if (!bool(parsed, "--confirm")) {
         return preview(
+            context,
+            project,
+            command,
             {
                 public_ip: orDash(ip),
                 id,

@@ -19,18 +19,17 @@ import {
     SKE,
     SKE_HELP,
 } from "./commands/services.js";
+import { UPDATE_HELP, updateCommand } from "./commands/update.js";
 import { VOLUME_HELP, VOLUME_WRITES } from "./commands/volume-write.js";
+import { DESCRIPTION } from "./description.js";
 import { AxiError, exitCodeForError } from "./errors.js";
 import { renderErrorOutput, toJson } from "./render.js";
 import { resourceCommand } from "./resources.js";
 import { VERSION } from "./version.js";
 
-const DESCRIPTION =
-    "StackIT Cloud CLI for agents - projects, servers, volumes, networks, public IPs, security groups, SKE, PostgreSQL Flex, DNS, Object Storage and Secrets Manager metadata, with previewed writes (--confirm). Wraps the stackit CLI.";
-
 const TOP_HELP = `usage: stackit-axi [command] [args] [flags]
-commands[14]:
-  (none)=live project overview, project, server, volume, network, public-ip, security-group, ske, postgresflex, dns, object-storage, secrets-manager, context, auth
+commands[15]:
+  (none)=live project overview, project, server, volume, network, public-ip, security-group, ske, postgresflex, dns, object-storage, secrets-manager, context, auth, update
 flags[7]:
   --project <project-id>, --region <region> (on every resource command), --confirm (writes; preview without it), --limit/--full/--fields (on lists), --json (JSON instead of TOON, anywhere), --help/-h (after the command; alone for this page), -v/-V/--version
 notes:
@@ -38,6 +37,8 @@ notes:
   Writes (server start|stop|reboot|deallocate|create|delete, volume create|delete|attach|detach, public-ip create|delete|associate|disassociate, security-group create|delete|rule add|rule remove, dns record create|update|delete, object-storage create|delete) preview what they would do until --confirm is given; only server start runs directly. Waiting writes take --no-wait or --wait <seconds> (default 600).
   Resources managed by SKE or a load balancer are never changed.
   Project and region come from --project/--region, then \`stackit-axi context set\`, then the stackit CLI config; region defaults to eu01.
+  Read-only mode (set by the owner, shown by \`stackit-axi context\`) refuses every write and auth login/logout.
+  \`stackit-axi update\` reports whether a newer stackit-axi is published; it never installs anything.
 examples:
   stackit-axi
   stackit-axi auth login
@@ -65,6 +66,7 @@ const COMMAND_HELP: Readonly<Record<string, string>> = {
     "secrets-manager": SECRETS_MANAGER_HELP,
     context: CONTEXT_HELP,
     auth: AUTH_HELP_TEXT,
+    update: UPDATE_HELP,
 };
 
 type Handler = (args: string[]) => Promise<string>;
@@ -84,6 +86,8 @@ function handlers(stderr: Writer): Readonly<Record<string, Handler>> {
         "secrets-manager": resourceCommand(SECRETS_MANAGER),
         context: contextCommand,
         auth: (args) => authCommand(args, stderr),
+        // Shadows the SDK's built-in `update`, which would install the latest version without asking.
+        update: updateCommand,
     };
 }
 

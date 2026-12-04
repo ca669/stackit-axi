@@ -1,12 +1,5 @@
 import { bool, expectPositionals, flag, type FlagSpec, intFlag, parseArgs, type ParsedArgs } from "./args.js";
-import {
-    CONTEXT_FLAGS,
-    contextFlags,
-    isUuid,
-    requireProject,
-    resolveContext,
-    type ResolvedContext,
-} from "./context.js";
+import { CONTEXT_FLAGS, contextFlags, requireProject, resolveContext, type ResolvedContext } from "./context.js";
 import { axiError, usageError } from "./errors.js";
 import {
     arr,
@@ -22,6 +15,7 @@ import {
     truncateDeep,
 } from "./render.js";
 import { looksLikeFlag, runStackit } from "./stackit.js";
+import { isUuid } from "./validate.js";
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 1000;

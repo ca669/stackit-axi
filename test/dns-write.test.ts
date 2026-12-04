@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { fail, fakeStackit, fixture, ok, resourceCalls, run, TAIL, useSandbox, writeCalls } from "./helpers.js";
+import {
+    fail,
+    fakeStackit,
+    fixture,
+    ok,
+    PROJECT,
+    resourceCalls,
+    run,
+    TAIL,
+    useSandbox,
+    writeCalls,
+} from "./helpers.js";
 
 useSandbox();
 
@@ -43,13 +54,15 @@ describe("dns record create", () => {
         expect(stdout).toBe(
             [
                 "preview:",
+                `  project: Analytics (${PROJECT})`,
+                "  region: eu01",
                 "  record: www.example.com. A",
                 "  values: 192.0.2.10",
                 "  ttl: zone default (3600)",
                 "  effect: creates the record set",
                 "  result: NOT executed - add --confirm",
                 "help[1]:",
-                `  - Run \`stackit-axi dns record create ${ZONE} www a --record 192.0.2.10 --confirm\` to execute`,
+                `  - Run \`stackit-axi dns record create ${ZONE} www a --record 192.0.2.10 --project ${PROJECT} --region eu01 --confirm\` to execute`,
                 "",
             ].join("\n"),
         );
@@ -645,6 +658,8 @@ describe("dns record update", () => {
         expect(stdout).toBe(
             [
                 "preview:",
+                `  project: Analytics (${PROJECT})`,
+                "  region: eu01",
                 "  record: www.example.com. A",
                 `  id: ${WWW_SET}`,
                 "  values: 192.0.2.10 -> 192.0.2.20",
@@ -653,7 +668,7 @@ describe("dns record update", () => {
                 "  effect: replaces the record set's values",
                 "  result: NOT executed - add --confirm",
                 "help[1]:",
-                `  - Run \`stackit-axi dns record update ${ZONE} www A --record 192.0.2.20 --ttl 600 --comment c --confirm\` to execute`,
+                `  - Run \`stackit-axi dns record update ${ZONE} www A --record 192.0.2.20 --ttl 600 --comment c --project ${PROJECT} --region eu01 --confirm\` to execute`,
                 "",
             ].join("\n"),
         );
@@ -978,13 +993,15 @@ describe("dns record delete", () => {
         expect(stdout).toBe(
             [
                 "preview:",
+                `  project: Analytics (${PROJECT})`,
+                "  region: eu01",
                 "  record: www.example.com. A",
                 `  id: ${WWW_SET}`,
                 "  remove: 193.148.160.10",
                 "  effect: deletes the whole record set",
                 "  result: NOT executed - add --confirm",
                 "help[1]:",
-                `  - Run \`stackit-axi dns record delete ${ZONE} www A --confirm\` to execute`,
+                `  - Run \`stackit-axi dns record delete ${ZONE} www A --project ${PROJECT} --region eu01 --confirm\` to execute`,
                 "",
             ].join("\n"),
         );
@@ -1143,6 +1160,13 @@ describe("dns help and hints", () => {
         expect(stdout).toContain("examples[7]:");
         expect(stdout).toContain("  stackit-axi dns record update example.com www A --ttl 600 --confirm\n");
     });
+
+    it("the help names what the external-dns guard does not detect", async () => {
+        const { stdout } = await run(["dns", "--help"]);
+        expect(stdout).toContain(
+            "record sets owned by external-dns (ownership TXT at the same name or <type>-<name>) are never changed; custom --txt-prefix/--txt-suffix setups, encrypted ownership records (--txt-encrypt-enabled) and --txt-wildcard-replacement are not detected.",
+        );
+    });
 });
 
 describe("dns value comparison and TXT decoding", () => {
@@ -1288,5 +1312,127 @@ describe("dns value comparison and TXT decoding", () => {
         ]);
         expect(stdout).toContain("result: removed 1 value(s)");
         expect(writeCalls(calls)[0]).toContain("20 other.example.com.");
+    });
+});
+
+describe("dns records owned by external-dns", () => {
+    const OWNERSHIP = '"heritage=external-dns,external-dns/owner=ske-prod,external-dns/resource=ingress/web/www"';
+    const HELP = "Change the Kubernetes object (Ingress, Service or DNSEndpoint) that external-dns syncs";
+    const WRITES: Record<string, string[]> = {
+        create: ["create", "example.com", "www", "A", "--record", "192.0.2.99"],
+        update: ["update", "example.com", "www", "A", "--ttl", "600"],
+        delete: ["delete", "example.com", "www", "A"],
+    };
+
+    async function refused(
+        action: string,
+        sets: Record<string, unknown>[],
+        owner: string,
+        label = "www.example.com. A",
+    ) {
+        const calls = fakeStackit({ ...READ, "dns record-set list": recordSets(...sets) });
+        const { stdout, exitCode } = await run(["dns", "record", ...(WRITES[action] ?? []), "--confirm"]);
+        expect(exitCode).toBe(1);
+        expect(stdout).toContain(
+            `error: ${label} is managed by external-dns (ownership record ${owner} TXT); stackit-axi does not change it`,
+        );
+        expect(stdout).toContain("code: MANAGED_RESOURCE");
+        expect(stdout).toContain(HELP);
+        expect(writeCalls(calls)).toEqual([]);
+        // Refused before the preview, too.
+        process.exitCode = undefined;
+        const previewed = await run(["dns", "record", ...(WRITES[action] ?? [])]);
+        expect(previewed.stdout).toContain("code: MANAGED_RESOURCE");
+        expect(previewed.stdout).not.toContain("preview:");
+    }
+
+    it.each(["create", "update", "delete"])(
+        "refuses %s when an ownership TXT sits at the same name",
+        async (action) => {
+            await refused(
+                action,
+                [set("www.example.com.", "A", ["192.0.2.10"]), set("www.example.com.", "TXT", [OWNERSHIP])],
+                "www.example.com.",
+            );
+        },
+    );
+
+    it.each(["create", "update", "delete"])(
+        "refuses %s when an ownership TXT sits at <type>-<name> (any case)",
+        async (action) => {
+            await refused(
+                action,
+                [
+                    set("www.example.com.", "A", ["192.0.2.10"]),
+                    set("A-WWW.example.com.", "TXT", [OWNERSHIP.replace("heritage", "HERITAGE")]),
+                ],
+                "A-WWW.example.com.",
+            );
+        },
+    );
+
+    it.each([
+        ["create", ["create", "example.com", "www", "TXT", "--record", "v=spf1 -all"]],
+        ["update", ["update", "example.com", "www", "TXT", "--ttl", "600"]],
+        ["delete", ["delete", "example.com", "www", "TXT"]],
+    ])("refuses %s of the ownership TXT record set itself", async (_action, args) => {
+        const calls = fakeStackit({
+            ...READ,
+            "dns record-set list": recordSets(set("www.example.com.", "TXT", ['"v=spf1 -all"', OWNERSHIP])),
+        });
+        const { stdout, exitCode } = await run(["dns", "record", ...args, "--confirm"]);
+        expect(exitCode).toBe(1);
+        expect(stdout).toContain(
+            "error: www.example.com. TXT is managed by external-dns (ownership record www.example.com. TXT); stackit-axi does not change it",
+        );
+        expect(writeCalls(calls)).toEqual([]);
+    });
+
+    it("ignores an ownership TXT that is being deleted, and one at another type's name", async () => {
+        const calls = fakeStackit({
+            ...READ,
+            "dns record-set list": recordSets(
+                set("www.example.com.", "TXT", [OWNERSHIP], { state: "DELETING" }),
+                set("cname-www.example.com.", "TXT", [OWNERSHIP]),
+            ),
+            "dns record-set create": ok(JSON.stringify({ rrset: { id: WWW_SET } })),
+        });
+        const { exitCode } = await run([
+            "dns",
+            "record",
+            "create",
+            "example.com",
+            "www",
+            "A",
+            "--record",
+            "192.0.2.99",
+            "--confirm",
+        ]);
+        expect(exitCode).toBe(0);
+        expect(writeCalls(calls)).toHaveLength(1);
+    });
+
+    it("a normal TXT record at the same name does not block anything", async () => {
+        const calls = fakeStackit({
+            ...READ,
+            "dns record-set list": recordSets(
+                set("www.example.com.", "A", ["192.0.2.10"], { id: WWW_SET }),
+                set("www.example.com.", "TXT", ['"v=spf1 include:example.net -all"']),
+            ),
+            "dns record-set update": ok(""),
+        });
+        const { exitCode } = await run([
+            "dns",
+            "record",
+            "update",
+            "example.com",
+            "www",
+            "A",
+            "--ttl",
+            "600",
+            "--confirm",
+        ]);
+        expect(exitCode).toBe(0);
+        expect(writeCalls(calls)).toHaveLength(1);
     });
 });

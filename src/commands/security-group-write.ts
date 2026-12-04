@@ -11,18 +11,12 @@ import {
     type ParsedArgs,
     requireFlag,
 } from "../args.js";
-import {
-    CONTEXT_FLAGS,
-    contextFlags,
-    isUuid,
-    requireProject,
-    resolveContext,
-    type ResolvedContext,
-} from "../context.js";
+import { CONTEXT_FLAGS, contextFlags, requireProject, resolveContext, type ResolvedContext } from "../context.js";
 import { axiError, usageError } from "../errors.js";
 import { ipv6Bytes, ipv6Text } from "../ip.js";
 import { arr, block, dig, helpBlock, type Json, num, obj, orDash, out, shellQuote, str } from "../render.js";
 import { fetchList, findOne, formatLabels, idOf, resourceHelp, type WriteHandler } from "../resources.js";
+import { isUuid } from "../validate.js";
 import {
     assertUnmanaged,
     CONFIRM_FLAG,
@@ -31,6 +25,7 @@ import {
     named,
     optionalPassable,
     parseLabels,
+    pinned,
     preview,
     rerunCommand,
     runWrite,
@@ -162,6 +157,9 @@ async function securityGroupCreate(args: string[]): Promise<string> {
     }
     if (!bool(parsed, "--confirm")) {
         return preview(
+            context,
+            project,
+            command,
             {
                 name,
                 stateful: stateless
@@ -188,6 +186,10 @@ async function securityGroupCreate(args: string[]): Promise<string> {
         failure: {
             service: SECURITY_GROUP.service,
             listCommand: listCommand(context),
+            timeoutHelp: [
+                "Do not retry blindly: StackIT may have created the security group",
+                `Run \`${listCommand(context)}\` and check before creating another`,
+            ],
             conflictHelp: [`Run \`${listCommand(context)}\` to see the existing groups`],
         },
     });
@@ -221,6 +223,9 @@ async function securityGroupDelete(args: string[]): Promise<string> {
             )
             .map((server) => str(server["name"]));
         return preview(
+            context,
+            project,
+            command,
             {
                 security_group: name,
                 id,
@@ -544,6 +549,9 @@ async function ruleAdd(args: string[]): Promise<string> {
     if (!bool(parsed, "--confirm")) {
         const open = rule.direction === "ingress" && rule.ipRange === undefined && rule.remoteRef === undefined;
         return preview(
+            context,
+            project,
+            command,
             {
                 security_group: named(groupName, groupId),
                 rule: text,
@@ -584,6 +592,10 @@ async function ruleAdd(args: string[]): Promise<string> {
             service: SECURITY_GROUP.service,
             target: `security group '${groupId}'`,
             listCommand: listCommand(context),
+            timeoutHelp: [
+                "Do not retry blindly: StackIT may have added the rule",
+                `${showHint("security-group", groupId, context)} and check before adding it again`,
+            ],
             conflictHelp: [`${showHint("security-group", groupId, context)} to see the current rules`],
         },
     });
@@ -644,7 +656,7 @@ async function ruleByFlags(
         throw usageError(`${matches.length} rules match: ${text} - remove one by its rule ID`, [
             ...matches.map(
                 (m) =>
-                    `Run \`stackit-axi security-group rule remove ${shellQuote(groupId)} ${shellQuote(idOf(m))}${context.carry} --confirm\``,
+                    `Run \`stackit-axi security-group rule remove ${shellQuote(groupId)} ${shellQuote(idOf(m))}${context.carry}${pinned(context, project)} --confirm\``,
             ),
         ]);
     }
@@ -691,6 +703,9 @@ async function ruleRemove(args: string[]): Promise<string> {
     const targetId = idOf(target);
     if (!bool(parsed, "--confirm")) {
         return preview(
+            context,
+            project,
+            command,
             {
                 security_group: named(groupName, groupId),
                 rule: text,
